@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{
-    AppHandle, Manager, Window, WindowBuilder, Wry,
+    AppHandle, LogicalSize, Manager, Size, Window, WindowBuilder, Wry,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     WebviewWindowBuilder, WebviewUrl,
@@ -110,9 +110,10 @@ fn open_settings(app: &AppHandle<Wry>) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("/settings.html".into()))
-        .title("FLOAT QUOTE Settings")
+        .title("FLOAT NOTES - Settings")
         .resizable(true)
         .visible(true)
+        .inner_size(1000.0, 720.0)
         .build();
 }
 

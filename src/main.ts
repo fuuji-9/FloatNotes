@@ -201,7 +201,7 @@ async function ensureSettingsWindow() {
   new WebviewWindow(label, {
     url: "/settings.html",
     title: "Settings",
-    width: 520,
+    width:560,
     height: 640,
     visible: true,
     resizable: true,

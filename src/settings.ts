@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Store } from "@tauri-apps/plugin-store";
 import { isEnabled as isAutostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
 
@@ -262,6 +263,7 @@ async function applyAndBroadcast() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  const settingsWindow = getCurrentWindow();
   store = await Store.load(".widget-settings.json");
   const s = await loadSettings();
   const theme = await loadTheme();
@@ -324,7 +326,10 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // no position grid; H/V selects already covered by input listeners
 
-  bindInput<HTMLButtonElement>("close").addEventListener("click", () => window.close());
+  bindInput<HTMLButtonElement>("close").addEventListener("click", async () => {
+    await applyAndBroadcast();
+    await settingsWindow.close();
+  });
   bindInput<HTMLButtonElement>("reset").addEventListener("click", async () => {
     fillForm(DEFAULTS);
     await applyAndBroadcast();
