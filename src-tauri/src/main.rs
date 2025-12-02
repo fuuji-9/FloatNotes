@@ -1,10 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{
-    AppHandle, LogicalSize, Manager, Size, Window, WindowBuilder, Wry,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    WebviewWindowBuilder, WebviewUrl,
+    AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowBuilder,
+    Wry,
 };
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -12,7 +12,10 @@ use tauri_plugin_autostart::MacosLauncher;
 fn apply_window_styles(window: &Window, click_through: bool) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_NOREDIRECTIONBITMAP};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
 
     if let Ok(handle) = window.window_handle() {
         if let RawWindowHandle::Win32(h) = handle.as_raw() {
@@ -40,7 +43,10 @@ fn apply_window_styles(window: &Window, click_through: bool) {
 fn send_window_to_bottom(window: &Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_BOTTOM, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_SHOWWINDOW, SET_WINDOW_POS_FLAGS};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_BOTTOM, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW,
+    };
 
     if let Ok(handle) = window.window_handle() {
         if let RawWindowHandle::Win32(h) = handle.as_raw() {
@@ -54,7 +60,14 @@ fn send_window_to_bottom(window: &Window) {
                     0,
                     0,
                     0,
-                    SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOACTIVATE.0 | SWP_NOOWNERZORDER.0 | SWP_NOSENDCHANGING.0 | SWP_SHOWWINDOW.0),
+                    SET_WINDOW_POS_FLAGS(
+                        SWP_NOMOVE.0
+                            | SWP_NOSIZE.0
+                            | SWP_NOACTIVATE.0
+                            | SWP_NOOWNERZORDER.0
+                            | SWP_NOSENDCHANGING.0
+                            | SWP_SHOWWINDOW.0,
+                    ),
                 );
             }
         }
@@ -73,8 +86,12 @@ fn set_click_through(window: Window, enabled: bool) {
 #[tauri::command]
 fn set_overlay_display(app: AppHandle<Wry>, which: String) -> Result<(), String> {
     let which = which.to_lowercase();
-    let Some(window) = app.get_window("main") else { return Err("main window not found".into()); };
-    let Ok(monitors) = window.available_monitors() else { return Err("cannot list monitors".into()); };
+    let Some(window) = app.get_window("main") else {
+        return Err("main window not found".into());
+    };
+    let Ok(monitors) = window.available_monitors() else {
+        return Err("cannot list monitors".into());
+    };
     let primary = window.primary_monitor().ok().flatten();
     let target = if which == "secondary" {
         match primary {
@@ -91,8 +108,14 @@ fn set_overlay_display(app: AppHandle<Wry>, which: String) -> Result<(), String>
         let pos = m.position();
         let new_w = size.width.saturating_add(2);
         let new_h = size.height.saturating_add(2);
-        let _ = window.set_size(tauri::PhysicalSize { width: new_w, height: new_h });
-        let _ = window.set_position(tauri::PhysicalPosition { x: pos.x - 1, y: pos.y - 1 });
+        let _ = window.set_size(tauri::PhysicalSize {
+            width: new_w,
+            height: new_h,
+        });
+        let _ = window.set_position(tauri::PhysicalPosition {
+            x: pos.x - 1,
+            y: pos.y - 1,
+        });
         #[cfg(target_os = "windows")]
         {
             send_window_to_bottom(&window);
@@ -104,6 +127,7 @@ fn set_overlay_display(app: AppHandle<Wry>, which: String) -> Result<(), String>
     }
 }
 
+
 fn open_settings(app: &AppHandle<Wry>) {
     if let Some(w) = app.get_window("settings") {
         let _ = w.set_focus();
@@ -113,10 +137,11 @@ fn open_settings(app: &AppHandle<Wry>) {
         .title("FLOAT NOTES - Settings")
         .resizable(true)
         .visible(true)
-        .inner_size(1000.0, 720.0)
+        .inner_size(1100.0, 900.0)
         .build();
 }
 
+#[tauri::command]
 fn build_tray(app: &AppHandle<Wry>) {
     let menu = Menu::new(app).unwrap();
     let settings = MenuItem::new(app, "Settings", true, None::<&str>).unwrap();

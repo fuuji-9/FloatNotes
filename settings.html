@@ -7,14 +7,6 @@
   <title>Widget Settings</title>
   <script type="module" src="/src/settings.ts" defer></script>
   <style>
-    @font-face {
-      font-family: 'Lexend';
-      src: url('/fonts/Bricolage_Grotesque,DM_Sans,Lexend,Playfair_Display/Lexend/Lexend-VariableFont_wght.ttf') format('truetype');
-      font-weight: 100 900;
-      font-style: normal;
-      font-display: swap;
-    }
-
     :root {
       --bg: #ddd;
       --text: #111;
@@ -59,7 +51,8 @@
       font-family: "Helvetica Neue", Helvetica, Arial, "Segoe UI", Roboto, "Noto Sans", sans-serif, system-ui;
       background-color: var(--bg);
       color: var(--text);
-      margin: 0;
+      margin: 0 auto;
+      width: 980px;
     }
 
     .container {
@@ -240,15 +233,10 @@
       width: 100%;
     }
 
-    .preview {
-      margin-top: 16px;
-      padding: 16px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
 
     .actions { margin-top: 24px; display: flex; gap: 8px; }
     .actions button { height: var(--control-h); padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--row-bg); color: var(--text); cursor: pointer; }
+    .actions button:active { background: var(--seg-active); }
     #close { background: var(--accent); color: #fff; border-color: var(--accent); }
     #close:hover { filter: brightness(0.96); }
 
@@ -427,8 +415,8 @@
           <div class="columns">
       <div class="setsec">
       <div class="actions">
-        <button id="close">Save and Close</button>
-        <button id="reset">Reset</button>
+        <button type="button" id="close">Save and Close</button>
+        <button type="button" id="reset">Reset</button>
         </div>
       </div>
       </div>
@@ -441,10 +429,17 @@
       var group = document.querySelector('.theme-seg');
       if (!select || !group) return;
       var btns = group.querySelectorAll('button.seg');
+      
       function sync(val) {
-        btns.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-value') === val); });
+        btns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-value') === val);
+        });
       }
+      
+      // Initial sync
       sync(select.value || 'system');
+      
+      // Handle button clicks
       btns.forEach(function (btn) {
         btn.addEventListener('click', function () {
           var v = btn.getAttribute('data-value');
@@ -454,9 +449,22 @@
           sync(v);
         });
       });
-      select.addEventListener('change', function () { sync(select.value); });
-      // ensure final state reflects any async store-loaded value
-      setTimeout(function(){ sync(select.value || 'system'); }, 50);
+      
+      // Listen to select changes (from TypeScript code)
+      select.addEventListener('change', function () {
+        sync(select.value);
+      });
+      
+      // Observe select value changes to keep buttons in sync
+      var observer = new MutationObserver(function() {
+        sync(select.value || 'system');
+      });
+      observer.observe(select, { attributes: true, attributeFilter: ['value'] });
+      
+      // Final sync after a delay to catch async loaded values
+      setTimeout(function(){
+        sync(select.value || 'system');
+      }, 100);
     });
   </script>
 </body>

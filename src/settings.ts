@@ -1,83 +1,18 @@
-import { emit } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Store } from "@tauri-apps/plugin-store";
+import { emit, emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, PhysicalSize } from "@tauri-apps/api/window";
 import { isEnabled as isAutostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
+import { DEFAULTS, FONT_MANIFEST, type Settings } from "./config";
 
-// Font manifest: available families and sources
-type FontSources = { variable?: string; static?: Record<number, string>; italicStatic?: Record<number, string> };
-const FONT_MANIFEST: Record<string, FontSources> = {
-  "Instrument Serif": {
-    static: {
-      400: "/fonts/Instrument_Serif/InstrumentSerif-Regular.ttf",
-    },
-  },
-  "Instrument Serif Italic": {
-    italicStatic: {
-      400: "/fonts/Instrument_Serif/InstrumentSerif-Italic.ttf",
-    },
-  },
-  "Lexend": {
-    variable: "/fonts/Lexend/Lexend-VariableFont_wght.ttf",
-    static: {
-      100: "/fonts/Lexend/static/Lexend-Thin.ttf",
-      200: "/fonts/Lexend/static/Lexend-ExtraLight.ttf",
-      300: "/fonts/Lexend/static/Lexend-Light.ttf",
-      400: "/fonts/Lexend/static/Lexend-Regular.ttf",
-      500: "/fonts/Lexend/static/Lexend-Medium.ttf",
-      600: "/fonts/Lexend/static/Lexend-SemiBold.ttf",
-      700: "/fonts/Lexend/static/Lexend-Bold.ttf",
-      800: "/fonts/Lexend/static/Lexend-ExtraBold.ttf",
-      900: "/fonts/Lexend/static/Lexend-Black.ttf",
-    },
-  },
-  "DM Sans": {
-    variable: "/fonts/DM_Sans/DMSans-VariableFont_opsz,wght.ttf",
-    static: {
-      100: "/fonts/DM_Sans/static/DMSans-Thin.ttf",
-      200: "/fonts/DM_Sans/static/DMSans-ExtraLight.ttf",
-      300: "/fonts/DM_Sans/static/DMSans-Light.ttf",
-      400: "/fonts/DM_Sans/static/DMSans-Regular.ttf",
-      500: "/fonts/DM_Sans/static/DMSans-Medium.ttf",
-      600: "/fonts/DM_Sans/static/DMSans-SemiBold.ttf",
-      700: "/fonts/DM_Sans/static/DMSans-Bold.ttf",
-      800: "/fonts/DM_Sans/static/DMSans-ExtraBold.ttf",
-      900: "/fonts/DM_Sans/static/DMSans-Black.ttf",
-    },
-  },
-  "Bricolage Grotesque": {
-    variable: "/fonts/Bricolage_Grotesque/BricolageGrotesque-VariableFont_opsz,wdth,wght.ttf",
-    static: {
-      200: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-ExtraLight.ttf",
-      300: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Light.ttf",
-      400: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Regular.ttf",
-      500: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Medium.ttf",
-      600: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-SemiBold.ttf",
-      700: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Bold.ttf",
-      800: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-ExtraBold.ttf",
-    },
-  },
-  "Playfair Display": {
-    static: {
-      400: "/fonts/Playfair_Display/static/PlayfairDisplay-Regular.ttf",
-      500: "/fonts/Playfair_Display/static/PlayfairDisplay-Medium.ttf",
-      600: "/fonts/Playfair_Display/static/PlayfairDisplay-SemiBold.ttf",
-      700: "/fonts/Playfair_Display/static/PlayfairDisplay-Bold.ttf",
-      800: "/fonts/Playfair_Display/static/PlayfairDisplay-ExtraBold.ttf",
-      900: "/fonts/Playfair_Display/static/PlayfairDisplay-Black.ttf",
-    },
-  },
-  "Parkinsans": {
-    variable: "/fonts/Parkinsans/Parkinsans-VariableFont_wght.ttf",
-    static: {
-      300: "/fonts/Parkinsans/static/Parkinsans-Light.ttf",
-      400: "/fonts/Parkinsans/static/Parkinsans-Regular.ttf",
-      500: "/fonts/Parkinsans/static/Parkinsans-Medium.ttf",
-      600: "/fonts/Parkinsans/static/Parkinsans-SemiBold.ttf",
-      700: "/fonts/Parkinsans/static/Parkinsans-Bold.ttf",
-      800: "/fonts/Parkinsans/static/Parkinsans-ExtraBold.ttf",
-    },
-  },
-};
+type ThemeMode = "system" | "light" | "dark";
+type RemoteState = { settings: Settings; theme: ThemeMode };
+
+const log = (...args: unknown[]) => console.log("[settings]", ...args);
+
+let currentSettings: Settings = DEFAULTS;
+let currentTheme: ThemeMode = "system";
+let ready = false;
+let baselineSettings: Settings = DEFAULTS;
+let baselineTheme: ThemeMode = "system";
 
 function injectFontFaces(family: string) {
   const existing = document.getElementById("fontfaces") as HTMLStyleElement | null;
@@ -91,14 +26,18 @@ function injectFontFaces(family: string) {
     css += `@font-face{font-family:'${family}';src:url('${entry.variable}') format('truetype');font-weight:100 900;font-style:normal;font-display:swap;}`;
   }
   if (entry.static) {
-    const weights = Object.keys(entry.static).map(w => Number(w)).sort((a,b)=>a-b);
+    const weights = Object.keys(entry.static)
+      .map((w) => Number(w))
+      .sort((a, b) => a - b);
     for (const w of weights) {
       const url = entry.static[w]!;
       css += `@font-face{font-family:'${family}';src:url('${url}') format('truetype');font-weight:${w};font-style:normal;font-display:swap;}`;
     }
   }
   if (entry.italicStatic) {
-    const weights = Object.keys(entry.italicStatic).map(w => Number(w)).sort((a,b)=>a-b);
+    const weights = Object.keys(entry.italicStatic)
+      .map((w) => Number(w))
+      .sort((a, b) => a - b);
     for (const w of weights) {
       const url = entry.italicStatic[w]!;
       css += `@font-face{font-family:'${family}';src:url('${url}') format('truetype');font-weight:${w};font-style:italic;font-display:swap;}`;
@@ -128,86 +67,22 @@ function populateWeights(family: string, current?: string) {
   const entry = FONT_MANIFEST[family];
   let weights: number[] = [];
   if (family === "system-ui") {
-    weights = [300,400,500,600,700];
+    weights = [300, 400, 500, 600, 700];
   } else if (entry?.variable) {
-    weights = [100,200,300,400,500,600,700,800,900];
-  } else if (entry?.static) {
-    weights = Object.keys(entry.static).map(n=>Number(n)).sort((a,b)=>a-b);
+    weights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+  } else if (entry) {
+    const staticWeights = entry.static ? Object.keys(entry.static).map((n) => Number(n)) : [];
+    const italicWeights = entry.italicStatic ? Object.keys(entry.italicStatic).map((n) => Number(n)) : [];
+    weights = [...new Set([...staticWeights, ...italicWeights])].sort((a, b) => a - b);
   }
-  if (weights.length === 0) weights = [400,700];
+  if (weights.length === 0) weights = [400, 700];
   for (const w of weights) {
     const opt = document.createElement("option");
     opt.value = String(w);
-    opt.textContent = ({100:"Thin",200:"ExtraLight",300:"Light",400:"Regular",500:"Medium",600:"SemiBold",700:"Bold",800:"ExtraBold",900:"Black"} as any)[w] || String(w);
+    opt.textContent = ({ 100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black" } as Record<number, string>)[w] || String(w);
     sel.appendChild(opt);
   }
   if (current && weights.includes(Number(current))) sel.value = current;
-}
-
-type Settings = {
-  text: string;
-  fontFamily: string;
-  fontSize: number;
-  letterSpacing: number;
-  color: string;
-  fontWeight: string;
-  textAlign: "left" | "center" | "right";
-  verticalAlign: "flex-start" | "center" | "flex-end";
-  padding: number;
-  display: "primary" | "secondary";
-  shadowColor: string;
-  shadowOpacity: number;
-  shadowOffsetX: number;
-  shadowOffsetY: number;
-  shadowBlur: number;
-  clickThrough: boolean;
-};
-
-const DEFAULTS: Settings = {
-  text: "your text goes here",
-  fontFamily: "system-ui",
-  fontSize: 48,
-  letterSpacing: 0,
-  color: "#ffffff",
-  fontWeight: "700",
-  textAlign: "left",
-  verticalAlign: "flex-start",
-  padding: 20,
-  display: "primary",
-  shadowColor: "#000000",
-  shadowOpacity: 0.7,
-  shadowOffsetX: 3,
-  shadowOffsetY: 3,
-  shadowBlur: 10,
-  clickThrough: true,
-};
-
-let store: Store;
-
-// removed local preview; live updates broadcast to the overlay
-
-async function loadSettings(): Promise<Settings> {
-  const data = (await store.get<Partial<Settings>>("settings")) || {};
-  return { ...DEFAULTS, ...data };
-}
-
-type ThemeMode = "system" | "light" | "dark";
-async function loadTheme(): Promise<ThemeMode> {
-  const t = (await store.get<string>("uiTheme")) as ThemeMode | undefined;
-  return t || "system";
-}
-async function saveTheme(mode: ThemeMode) {
-  await store.set("uiTheme", mode);
-  await store.save();
-}
-function applyTheme(mode: ThemeMode) {
-  if (mode === "system") document.body.removeAttribute("data-theme");
-  else document.body.setAttribute("data-theme", mode);
-}
-
-async function saveSettings(s: Settings) {
-  await store.set("settings", s);
-  await store.save();
 }
 
 function bindInput<T extends HTMLElement>(id: string): T {
@@ -225,7 +100,9 @@ function toSettings(): Settings {
   const fontWeight = bindInput<HTMLSelectElement>("fontWeight").value;
   const textAlign = bindInput<HTMLSelectElement>("textAlign").value as Settings["textAlign"];
   const verticalAlign = bindInput<HTMLSelectElement>("verticalAlign").value as Settings["verticalAlign"];
-  const padding = Number(bindInput<HTMLInputElement>("padding").value) || DEFAULTS.padding;
+  const paddingValue = bindInput<HTMLInputElement>("padding").value;
+  const parsedPadding = paddingValue.trim() === "" ? DEFAULTS.padding : Number(paddingValue);
+  const padding = Number.isFinite(parsedPadding) ? parsedPadding : DEFAULTS.padding;
   const display = bindInput<HTMLSelectElement>("display").value as Settings["display"];
   const shadowColor = bindInput<HTMLInputElement>("shadowColor").value || DEFAULTS.shadowColor;
   const shadowOpacity = Number(bindInput<HTMLInputElement>("shadowOpacity").value || DEFAULTS.shadowOpacity);
@@ -236,102 +113,149 @@ function toSettings(): Settings {
   return { text, fontFamily, fontSize, letterSpacing, color, fontWeight, textAlign, verticalAlign, padding, display, shadowColor, shadowOpacity, shadowOffsetX, shadowOffsetY, shadowBlur, clickThrough };
 }
 
-function fillForm(s: Settings) {
-  (document.getElementById("text") as HTMLTextAreaElement | HTMLInputElement | null)!.value = s.text;
-  bindInput<HTMLSelectElement>("fontFamily").value = s.fontFamily;
-  bindInput<HTMLInputElement>("fontSize").value = String(s.fontSize);
-  bindInput<HTMLInputElement>("letterSpacing").value = String(s.letterSpacing ?? DEFAULTS.letterSpacing);
-  bindInput<HTMLInputElement>("color").value = s.color;
-  bindInput<HTMLSelectElement>("fontWeight").value = s.fontWeight;
-  bindInput<HTMLSelectElement>("textAlign").value = s.textAlign;
-  bindInput<HTMLSelectElement>("verticalAlign").value = s.verticalAlign;
-  bindInput<HTMLInputElement>("padding").value = String(s.padding);
-  bindInput<HTMLSelectElement>("display").value = s.display;
-  bindInput<HTMLInputElement>("shadowColor").value = s.shadowColor;
-  bindInput<HTMLInputElement>("shadowOpacity").value = String(s.shadowOpacity);
-  bindInput<HTMLInputElement>("shadowOffsetX").value = String(s.shadowOffsetX);
-  bindInput<HTMLInputElement>("shadowOffsetY").value = String(s.shadowOffsetY);
-  bindInput<HTMLInputElement>("shadowBlur").value = String(s.shadowBlur);
+function fillForm(state: Settings) {
+  (document.getElementById("text") as HTMLTextAreaElement | HTMLInputElement | null)!.value = state.text;
+  bindInput<HTMLSelectElement>("fontFamily").value = state.fontFamily;
+  populateWeights(state.fontFamily, state.fontWeight);
+  bindInput<HTMLInputElement>("fontSize").value = String(state.fontSize);
+  bindInput<HTMLInputElement>("letterSpacing").value = String(state.letterSpacing ?? DEFAULTS.letterSpacing);
+  bindInput<HTMLInputElement>("color").value = state.color;
+  bindInput<HTMLSelectElement>("textAlign").value = state.textAlign;
+  bindInput<HTMLSelectElement>("verticalAlign").value = state.verticalAlign;
+  bindInput<HTMLInputElement>("padding").value = String(state.padding);
+  bindInput<HTMLSelectElement>("display").value = state.display;
+  bindInput<HTMLInputElement>("shadowColor").value = state.shadowColor;
+  bindInput<HTMLInputElement>("shadowOpacity").value = String(state.shadowOpacity);
+  bindInput<HTMLInputElement>("shadowOffsetX").value = String(state.shadowOffsetX);
+  bindInput<HTMLInputElement>("shadowOffsetY").value = String(state.shadowOffsetY);
+  bindInput<HTMLInputElement>("shadowBlur").value = String(state.shadowBlur);
   const ct = document.getElementById("clickThrough") as HTMLInputElement | null;
-  if (ct) ct.checked = s.clickThrough;
+  if (ct) ct.checked = state.clickThrough;
 }
 
-async function applyAndBroadcast() {
-  const settings = toSettings();
-  await saveSettings(settings);
-  await emit("settings-changed", settings);
+function applyRemoteState(payload: RemoteState) {
+  currentSettings = payload.settings;
+  currentTheme = payload.theme;
+  log("applying remote state", currentSettings);
+  baselineSettings = { ...payload.settings };
+  baselineTheme = payload.theme;
+  fillForm(currentSettings);
+  injectFontFaces(currentSettings.fontFamily);
+  bindInput<HTMLSelectElement>("themeMode").value = currentTheme;
+  applyTheme(currentTheme);
+  ready = true;
+}
+
+function applyTheme(mode: ThemeMode) {
+  if (mode === "system") document.body.removeAttribute("data-theme");
+  else document.body.setAttribute("data-theme", mode);
+}
+
+async function broadcastSettings() {
+  if (!ready) return;
+  currentSettings = toSettings();
+  log("broadcast settings", currentSettings);
+  await emit("settings-changed", currentSettings);
+}
+
+function broadcastLiveSettings() {
+  if (!ready) return;
+  currentSettings = toSettings();
+  log("live update", currentSettings);
+  emit("settings-changed", currentSettings);
+}
+
+function broadcastTheme(mode: ThemeMode) {
+  currentTheme = mode;
+  applyTheme(mode);
+  log("broadcast theme", mode);
+  emit("settings-theme-changed", mode);
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
   const settingsWindow = getCurrentWindow();
-  store = await Store.load(".widget-settings.json");
-  const s = await loadSettings();
-  const theme = await loadTheme();
-  applyTheme(theme);
-  // populate families and weights before filling form
+  await settingsWindow.setSize(new PhysicalSize(1000, 850));
+  await settingsWindow.setFocus();
+
   populateFamilies();
-  injectFontFaces(s.fontFamily);
-  populateWeights(s.fontFamily, s.fontWeight);
-  fillForm(s);
-  // initialize autostart toggle
-  const autostartEl = document.getElementById("autostart") as HTMLInputElement | null;
-  if (autostartEl) {
-    try {
-      autostartEl.checked = await isAutostartEnabled();
-    } catch {}
-    autostartEl.addEventListener("change", async (e) => {
-      const checked = (e.target as HTMLInputElement).checked;
-      try {
-        if (checked) await enableAutostart(); else await disableAutostart();
-      } catch {}
-    });
-  }
-  const themeSel = document.getElementById("themeMode") as HTMLSelectElement | null;
-  if (themeSel) {
-    themeSel.value = theme;
-    themeSel.addEventListener("change", async () => {
-      const val = (themeSel.value as ThemeMode) || "system";
-      applyTheme(val);
-      await saveTheme(val);
-    });
-  }
+  fillForm(currentSettings);
+  log("DOM ready, awaiting overlay state");
 
-  [
-    "text",
-    "fontFamily",
-    "fontSize",
-    "letterSpacing",
-    "color",
-    "fontWeight",
-    "textAlign",
-    "verticalAlign",
-    "padding",
-    "display",
-    "shadowColor",
-    "shadowOpacity",
-    "shadowOffsetX",
-    "shadowOffsetY",
-    "shadowBlur",
-  ].forEach((id) => bindInput<HTMLElement>(id).addEventListener("input", applyAndBroadcast));
-
-  // update weights and load faces on family change
-  (document.getElementById("fontFamily") as HTMLSelectElement | null)?.addEventListener("change", async (e) => {
-    const fam = (e.target as HTMLSelectElement).value;
-    injectFontFaces(fam);
-    // Repopulate weight options for the new family; selection becomes the first valid weight
-    populateWeights(fam);
-    // Immediately persist and broadcast so overlay weight matches the UI selection
-    await applyAndBroadcast();
+  await listen<RemoteState>("settings-data", (event) => {
+    if (event.payload) {
+      log("settings-data received", event.payload);
+      applyRemoteState(event.payload);
+    } else {
+      log("settings-data payload missing");
+    }
   });
 
-  // no position grid; H/V selects already covered by input listeners
+  emitTo("main", "request-settings", null).catch((err) => {
+    console.error("[settings] failed to request settings", err);
+  });
 
   bindInput<HTMLButtonElement>("close").addEventListener("click", async () => {
-    await applyAndBroadcast();
-    await settingsWindow.close();
+    log("close clicked");
+    try {
+      await broadcastSettings();
+    } catch (err) {
+      console.error("[settings] failed to broadcast before closing", err);
+    }
+    try {
+      await settingsWindow.close();
+    } catch (err) {
+      console.error("[settings] failed to close window", err);
+    }
   });
+
   bindInput<HTMLButtonElement>("reset").addEventListener("click", async () => {
-    fillForm(DEFAULTS);
-    await applyAndBroadcast();
+    if (!ready) return;
+    currentSettings = { ...baselineSettings };
+    currentTheme = baselineTheme;
+    log("reset clicked");
+    fillForm(currentSettings);
+    bindInput<HTMLSelectElement>("themeMode").value = currentTheme;
+    applyTheme(currentTheme);
+    await emit("settings-changed", currentSettings);
   });
+
+  bindInput<HTMLSelectElement>("themeMode").addEventListener("change", (e) => {
+    const mode = (e.target as HTMLSelectElement).value as ThemeMode;
+    log("theme selector changed", mode);
+    broadcastTheme(mode);
+  });
+
+  const inputs = document.querySelectorAll("input, select, textarea");
+  inputs.forEach((input) => {
+    input.addEventListener("input", broadcastLiveSettings);
+    input.addEventListener("change", broadcastLiveSettings);
+  });
+
+  bindInput<HTMLSelectElement>("fontFamily").addEventListener("change", (e) => {
+    const family = (e.target as HTMLSelectElement).value;
+    const currentWeight = bindInput<HTMLSelectElement>("fontWeight").value;
+    populateWeights(family, currentWeight);
+    injectFontFaces(family);
+    broadcastLiveSettings();
+  });
+
+  (async () => {
+    const autostartEl = document.getElementById("autostart") as HTMLInputElement | null;
+    if (autostartEl) {
+      try {
+        autostartEl.checked = await isAutostartEnabled();
+      } catch (error) {
+        console.error("Autostart check failed:", error);
+      }
+      autostartEl.addEventListener("change", async (event) => {
+        const checked = (event.target as HTMLInputElement).checked;
+        try {
+          if (checked) await enableAutostart();
+          else await disableAutostart();
+        } catch (err) {
+          console.error("Autostart toggle failed:", err);
+        }
+      });
+    }
+  })();
 });
