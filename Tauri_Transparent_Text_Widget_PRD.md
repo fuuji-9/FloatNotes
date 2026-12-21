@@ -1,7 +1,7 @@
 
 # 🧾 Product Requirements Document (PRD)
 
-## Project: **Tauri Transparent Text Widget**
+## Project: **Float Notes**
 
 ### Purpose
 A minimal fullscreen overlay widget for Windows, displaying customizable motivational quotes or reminders on the desktop. The widget sits behind windows, is click-through (optional), and has a small system tray menu for control.

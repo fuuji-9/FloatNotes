@@ -1,25 +1,30 @@
 [package]
-name = "tauri-text-widget"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+name = "float-notes"
+version = "1.0.0"
+description = "A floating note on your Windows desktop"
+authors = ["James Pye"]
 edition = "2021"
 
-[lib]
-name = "tauri_text_widget_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
-
 [dependencies]
-tauri = { version = "2", features = ["unstable", "tray-icon"] }
-tauri-build = "2"
-tauri-plugin-opener = "2"
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
 tauri-plugin-store = "2"
-
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-windows = { version = "0.56", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_UI_Controls"] }
-raw-window-handle = "0.6"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = ["config-toml"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
