@@ -48,3 +48,9 @@ out/
 
 # Business notes (not for the repo)
 _business/
+
+# Built installers (publish through GitHub Releases)
+/releases/
+
+# Internal progress notes (not for the repo)
+/build-progress.md
