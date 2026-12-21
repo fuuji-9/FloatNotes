@@ -1,83 +1,4 @@
-export type FontSources = {
-  variable?: string;
-  static?: Record<number, string>;
-  italicStatic?: Record<number, string>;
-};
-
-export const FONT_MANIFEST: Record<string, FontSources> = {
-  "Instrument Serif": {
-    static: {
-      400: "/fonts/Instrument_Serif/InstrumentSerif-Regular.ttf",
-    },
-  },
-  "Instrument Serif Italic": {
-    italicStatic: {
-      400: "/fonts/Instrument_Serif/InstrumentSerif-Italic.ttf",
-    },
-  },
-  "Lexend": {
-    variable: "/fonts/Lexend/Lexend-VariableFont_wght.ttf",
-    static: {
-      100: "/fonts/Lexend/static/Lexend-Thin.ttf",
-      200: "/fonts/Lexend/static/Lexend-ExtraLight.ttf",
-      300: "/fonts/Lexend/static/Lexend-Light.ttf",
-      400: "/fonts/Lexend/static/Lexend-Regular.ttf",
-      500: "/fonts/Lexend/static/Lexend-Medium.ttf",
-      600: "/fonts/Lexend/static/Lexend-SemiBold.ttf",
-      700: "/fonts/Lexend/static/Lexend-Bold.ttf",
-      800: "/fonts/Lexend/static/Lexend-ExtraBold.ttf",
-      900: "/fonts/Lexend/static/Lexend-Black.ttf",
-    },
-  },
-  "DM Sans": {
-    variable: "/fonts/DM_Sans/DMSans-VariableFont_opsz,wght.ttf",
-    static: {
-      100: "/fonts/DM_Sans/static/DMSans-Thin.ttf",
-      200: "/fonts/DM_Sans/static/DMSans-ExtraLight.ttf",
-      300: "/fonts/DM_Sans/static/DMSans-Light.ttf",
-      400: "/fonts/DM_Sans/static/DMSans-Regular.ttf",
-      500: "/fonts/DM_Sans/static/DMSans-Medium.ttf",
-      600: "/fonts/DM_Sans/static/DMSans-SemiBold.ttf",
-      700: "/fonts/DM_Sans/static/DMSans-Bold.ttf",
-      800: "/fonts/DM_Sans/static/DMSans-ExtraBold.ttf",
-      900: "/fonts/DM_Sans/static/DMSans-Black.ttf",
-    },
-  },
-  "Bricolage Grotesque": {
-    variable: "/fonts/Bricolage_Grotesque/BricolageGrotesque-VariableFont_opsz,wdth,wght.ttf",
-    static: {
-      200: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-ExtraLight.ttf",
-      300: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Light.ttf",
-      400: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Regular.ttf",
-      500: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Medium.ttf",
-      600: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-SemiBold.ttf",
-      700: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-Bold.ttf",
-      800: "/fonts/Bricolage_Grotesque/static/BricolageGrotesque-ExtraBold.ttf",
-    },
-  },
-  "Playfair Display": {
-    static: {
-      400: "/fonts/Playfair_Display/static/PlayfairDisplay-Regular.ttf",
-      500: "/fonts/Playfair_Display/static/PlayfairDisplay-Medium.ttf",
-      600: "/fonts/Playfair_Display/static/PlayfairDisplay-SemiBold.ttf",
-      700: "/fonts/Playfair_Display/static/PlayfairDisplay-Bold.ttf",
-      800: "/fonts/Playfair_Display/static/PlayfairDisplay-ExtraBold.ttf",
-      900: "/fonts/Playfair_Display/static/PlayfairDisplay-Black.ttf",
-    },
-  },
-  "Parkinsans": {
-    variable: "/fonts/Parkinsans/Parkinsans-VariableFont_wght.ttf",
-    static: {
-      300: "/fonts/Parkinsans/static/Parkinsans-Light.ttf",
-      400: "/fonts/Parkinsans/static/Parkinsans-Regular.ttf",
-      500: "/fonts/Parkinsans/static/Parkinsans-Medium.ttf",
-      600: "/fonts/Parkinsans/static/Parkinsans-SemiBold.ttf",
-      700: "/fonts/Parkinsans/static/Parkinsans-Bold.ttf",
-      800: "/fonts/Parkinsans/static/Parkinsans-ExtraBold.ttf",
-    },
-  },
-};
-
+/** Mirrors `Settings` in src-tauri/src/settings.rs, which owns defaults and limits. */
 export type Settings = {
   text: string;
   fontFamily: string;
@@ -88,30 +9,49 @@ export type Settings = {
   textAlign: "left" | "center" | "right";
   verticalAlign: "flex-start" | "center" | "flex-end";
   padding: number;
-  display: "primary" | "secondary";
+  display: string;
   shadowColor: string;
   shadowOpacity: number;
   shadowOffsetX: number;
   shadowOffsetY: number;
   shadowBlur: number;
-  clickThrough: boolean;
 };
 
-export const DEFAULTS: Settings = {
-  text: "your text goes here",
-  fontFamily: "system-ui",
-  fontSize: 48,
-  letterSpacing: 0,
-  color: "#ffffff",
-  fontWeight: "700",
-  textAlign: "left",
-  verticalAlign: "flex-start",
-  padding: 20,
-  display: "primary",
-  shadowColor: "#000000",
-  shadowOpacity: 0.7,
-  shadowOffsetX: 3,
-  shadowOffsetY: 3,
-  shadowBlur: 10,
-  clickThrough: true,
+export type ThemeMode = "system" | "light" | "dark";
+
+export type Monitor = { id: string; primary: boolean; width: number; height: number };
+
+export type AppState = {
+  settings: Settings;
+  theme: ThemeMode;
+  monitors: Monitor[];
+  autostart: boolean;
+  version: string;
+};
+
+const range = (from: number, to: number) =>
+  Array.from({ length: (to - from) / 100 + 1 }, (_, i) => from + i * 100);
+
+/** Weights each family really has. Faces are declared in fonts.css. */
+export const FONTS: Record<string, number[]> = {
+  "system-ui": range(300, 700),
+  "Bricolage Grotesque": range(200, 800),
+  "DM Sans": range(100, 900),
+  "Instrument Serif": [400],
+  "Instrument Serif Italic": [400],
+  Lexend: range(100, 900),
+  Parkinsans: range(300, 800),
+  "Playfair Display": range(400, 900),
+};
+
+export const WEIGHT_NAMES: Record<number, string> = {
+  100: "Thin",
+  200: "ExtraLight",
+  300: "Light",
+  400: "Regular",
+  500: "Medium",
+  600: "SemiBold",
+  700: "Bold",
+  800: "ExtraBold",
+  900: "Black",
 };

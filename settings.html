@@ -4,55 +4,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Widget Settings</title>
-  <script type="module" src="/src/settings.ts" defer></script>
+  <title>Float Notes - Settings</title>
+  <script type="module" src="/src/settings.ts"></script>
   <style>
     :root {
-      --bg: #ddd;
-      --text: #111;
-      --border: #bbb;
+      color-scheme: light dark;
+      --bg: light-dark(#ddd, #1f1f1f);
+      --text: light-dark(#111, #f2f2f2);
+      --border: light-dark(#bbb, #444);
       --row-bg: transparent;
-      --control-bg: #fff;
+      --control-bg: light-dark(#fff, #2a2a2a);
       --control-h: 36px;
       --radius: 4px;
       --accent: #2b6cff;
-      --seg-active: rgba(0, 0, 0, 0.08);
+      --seg-active: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.18));
+      --danger: light-dark(#b00020, #ff8a80);
     }
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #1f1f1f;
-        --text: #f2f2f2;
-        --border: #444;
-        --row-bg: transparent;
-        --control-bg: #2a2a2a;
-        --seg-active: rgba(255, 255, 255, 0.18);
-      }
-    }
-
-    [data-theme="light"] {
-      --bg: #ddd;
-      --text: #111;
-      --border: #bbb;
-      --row-bg: transparent;
-      --control-bg: #fff;
-    }
-
-    [data-theme="dark"] {
-      --bg: #1f1f1f;
-      --text: #f2f2f2;
-      --border: #444;
-      --row-bg: transparent;
-      --control-bg: #2a2a2a;
-      --seg-active: rgba(255, 255, 255, 0.18);
-    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
 
     body {
       font-family: "Helvetica Neue", Helvetica, Arial, "Segoe UI", Roboto, "Noto Sans", sans-serif, system-ui;
       background-color: var(--bg);
       color: var(--text);
-      margin: 0 auto;
-      width: 980px;
+      margin: 0;
     }
 
     .container {
@@ -218,7 +194,7 @@
       border-left: 1px solid var(--border);
     }
 
-    .segmented .seg.active { background: var(--seg-active); }
+    .segmented .seg[aria-pressed="true"] { background: var(--seg-active); }
 
     input.num {
       width: 100%;
@@ -240,6 +216,11 @@
     #close { background: var(--accent); color: #fff; border-color: var(--accent); }
     #close:hover { filter: brightness(0.96); }
 
+    .footer { border-top: 1px solid var(--border); }
+    #error { margin-top: 12px; color: var(--danger); font-size: 13px; }
+    #error:empty { display: none; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
     /* Theme field placed in grid below the title; no absolute positioning */
     /* Note field larger and pleasant to type in */
     #text { min-height: 140px; font-size: 18px; line-height: 1.5; font-family: inherit; }
@@ -250,15 +231,14 @@
       }
 
       .columns {
-        grid-template-columns: 1fr;
-        column-gap: 0;
+        grid-template-columns: 1fr 1fr;
       }
 
       .columns>.setsec {
         padding: 0;
       }
 
-      .columns>.setsec::after {
+      .columns>.setsec:not(:last-child)::after {
         display: none;
       }
     }
@@ -269,7 +249,7 @@
   <div class="container">
     <h3>Your Note</h3>
     <div class="row">
-      <textarea id="text" class="fill" rows="3" placeholder="your text goes here"></textarea>
+      <textarea id="text" class="fill" rows="3" aria-label="Your note" placeholder="your text goes here"></textarea>
     </div>
     <div class="columns">
       <div class="setsec">
@@ -277,31 +257,19 @@
         <div class="row">
           <div class="field">
             <label for="fontFamily">Font family</label>
-            <select id="fontFamily" class="w2">
-              <option value="system-ui">System UI</option>
-              <option value="Lexend, sans-serif">Lexend</option>
-              <option value="Playfair Display, serif">Playfair Display</option>
-              <option value="DM Sans, sans-serif">DM Sans</option>
-              <option value="Bricolage Grotesque, sans-serif">Bricolage Grotesque</option>
-              <option value="Instrument Serif, serif">Instrument Serif</option>
-            </select>
+            <select id="fontFamily" class="w2"></select>
           </div>
         </div>
         <div class="row">
           <div class="field">
             <label for="fontWeight">Weight</label>
-            <select id="fontWeight" class="w2">
-              <option value="300">Light</option>
-              <option value="400">Regular</option>
-              <option value="600">SemiBold</option>
-              <option value="700">Bold</option>
-            </select>
+            <select id="fontWeight" class="w2"></select>
           </div>
         </div>
         <div class="row">
           <div class="field">
             <label for="fontSize">Font size (px)</label>
-            <input id="fontSize" class="num w2" type="number" min="8" max="300" />
+            <input id="fontSize" class="num w2" type="number" min="8" max="1000" />
           </div>
         </div>
         <div class="row">
@@ -375,16 +343,13 @@
         <div class="row">
           <div class="field">
             <label for="padding">Padding (px)</label>
-            <input id="padding" class="num w2" type="number" min="0" max="200" />
+            <input id="padding" class="num w2" type="number" min="0" max="1000" />
           </div>
         </div>
         <div class="row">
           <div class="field">
             <label for="display">Display</label>
-            <select id="display" class="w2">
-              <option value="primary">Primary</option>
-              <option value="secondary">Secondary</option>
-            </select>
+            <select id="display" class="w2"></select>
           </div>
         </div>
       </div>
@@ -398,75 +363,24 @@
         <div class="row">
           <div class="field">
             <label>Settings Theme</label>
-            <div class="segmented theme-seg" role="tablist" aria-label="Theme">
+            <div class="segmented theme-seg" role="group" aria-label="Settings theme">
               <button type="button" class="seg" data-value="system">Auto</button>
               <button type="button" class="seg" data-value="light">Light</button>
               <button type="button" class="seg" data-value="dark">Dark</button>
             </div>
-            <select id="themeMode" style="display:none">
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
           </div>
         </div>
       </div>
     </div>
-          <div class="columns">
-      <div class="setsec">
+    <div class="footer">
       <div class="actions">
         <button type="button" id="close">Save and Close</button>
-        <button type="button" id="reset">Reset</button>
-        </div>
+        <button type="button" id="reset">Undo changes</button>
       </div>
-      </div>
-      <div class="version-note">Float Notes version 1.0 by James Pye</div>
+      <div id="error" role="alert"></div>
+      <div class="version-note" id="version"></div>
     </div>
   </div>
-  <script>
-    document.addEventListener('DOMContentLoaded', function () {
-      var select = document.getElementById('themeMode');
-      var group = document.querySelector('.theme-seg');
-      if (!select || !group) return;
-      var btns = group.querySelectorAll('button.seg');
-      
-      function sync(val) {
-        btns.forEach(function (b) {
-          b.classList.toggle('active', b.getAttribute('data-value') === val);
-        });
-      }
-      
-      // Initial sync
-      sync(select.value || 'system');
-      
-      // Handle button clicks
-      btns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var v = btn.getAttribute('data-value');
-          if (!v) return;
-          select.value = v;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          sync(v);
-        });
-      });
-      
-      // Listen to select changes (from TypeScript code)
-      select.addEventListener('change', function () {
-        sync(select.value);
-      });
-      
-      // Observe select value changes to keep buttons in sync
-      var observer = new MutationObserver(function() {
-        sync(select.value || 'system');
-      });
-      observer.observe(select, { attributes: true, attributeFilter: ['value'] });
-      
-      // Final sync after a delay to catch async loaded values
-      setTimeout(function(){
-        sync(select.value || 'system');
-      }, 100);
-    });
-  </script>
 </body>
 
 </html>

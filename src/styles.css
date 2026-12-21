@@ -1,41 +1,23 @@
-:root {
-  background: transparent !important;
-}
-
-html, body {
-  background: transparent !important;
+html,
+body {
   margin: 0;
-  padding: 0;
+  background: transparent;
   overflow: hidden;
-  border: none;
-  box-shadow: none;
-  width: 100vw;
-  height: 100vh;
-  -webkit-app-region: no-drag;
 }
 
 #overlay-root {
   position: fixed;
   inset: 0;
   display: flex;
-  justify-content: flex-start;
-  align-items: flex-start;
-  padding: 0;
-  pointer-events: none; /* default: allow click-through */
-  background: transparent !important;
-  width: 100vw;
-  height: 100vh;
-  -webkit-app-region: no-drag;
+  box-sizing: border-box;
+  pointer-events: none;
+  user-select: none;
 }
 
 .text-widget {
-  font-family: sans-serif;
-  font-size: 48px;
-  font-weight: bold;
-  color: white;
-  white-space: pre-line;
-  text-shadow: 3px 3px 10px rgba(0, 0, 0, 0.7);
-  max-width: 90vw;
-  margin: 0; /* margins are set dynamically based on alignment */
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Keep letterforms the same at every size (DM Sans and Bricolage have an optical axis). */
+  font-variation-settings: "opsz" 14;
 }
-/* Remove all unused template styles to avoid unintended backgrounds */

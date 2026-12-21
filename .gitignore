@@ -26,7 +26,6 @@ dist-ssr
 # Rust build output (Tauri backend)
 /target/
 src-tauri/target/
-src-tauri/Cargo.lock
 
 # Build tools output (just in case)
 build/
@@ -46,3 +45,6 @@ out/
 
 # Vite cache (if using Vite frontend)
 .vite/
+
+# Business notes (not for the repo)
+_business/

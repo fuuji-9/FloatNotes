@@ -1,19 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": [
-    "main",
-    "settings"
-  ],
-  "permissions": [
-    "core:default",
-    "opener:default",
-    "store:default",
-    "autostart:default",
-    "core:event:default",
-    "core:window:allow-set-size",
-    "core:window:allow-set-focus",
-    "core:window:allow-close"
-  ]
+  "description": "Both windows only use the app's own commands and event listening",
+  "windows": ["main", "settings"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

@@ -1,0 +1,8 @@
+/* Files live in public/fonts. Browsers only load the faces actually used. */
+@font-face { font-family: "Lexend"; src: url("/fonts/Lexend/Lexend-VariableFont_wght.ttf"); font-weight: 100 900; }
+@font-face { font-family: "DM Sans"; src: url("/fonts/DM_Sans/DMSans-VariableFont_opsz,wght.ttf"); font-weight: 100 900; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("/fonts/Bricolage_Grotesque/BricolageGrotesque-VariableFont_opsz,wdth,wght.ttf"); font-weight: 200 800; }
+@font-face { font-family: "Playfair Display"; src: url("/fonts/Playfair_Display/PlayfairDisplay-VariableFont_wght.ttf"); font-weight: 400 900; }
+@font-face { font-family: "Parkinsans"; src: url("/fonts/Parkinsans/Parkinsans-VariableFont_wght.ttf"); font-weight: 300 800; }
+@font-face { font-family: "Instrument Serif"; src: url("/fonts/Instrument_Serif/InstrumentSerif-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Instrument Serif Italic"; src: url("/fonts/Instrument_Serif/InstrumentSerif-Italic.ttf"); font-weight: 400; font-style: italic; }

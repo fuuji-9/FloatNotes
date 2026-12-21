@@ -29,6 +29,7 @@ export default defineConfig(async () => ({
     },
   },
   build: {
+    target: "chrome123", // WebView2 is evergreen; needed for light-dark()
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
