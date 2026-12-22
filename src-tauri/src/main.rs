@@ -1,76 +1,146 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(not(windows))]
-compile_error!("Float Notes only supports Windows");
+#[cfg(not(any(windows, target_os = "macos")))]
+compile_error!("Float Notes only supports Windows and macOS");
 
+#[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod settings;
 
 use serde::Serialize;
-use settings::Settings;
+use settings::Doc;
 use std::sync::{Mutex, MutexGuard};
 use tauri::{
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+const SHORTCUT_EDIT: &str = "Ctrl+Alt+N";
+const SHORTCUT_TOGGLE: &str = "Ctrl+Alt+H";
+/// More notes than this and the tray menu gets unwieldy.
+const TRAY_NOTES: usize = 10;
 
 struct AppState {
-    settings: Settings,
-    theme: String,
+    doc: Doc,
+    /// What the settings window should show when it asks for state: a note id
+    /// or "settings".
+    target: Option<String>,
+    /// Shortcuts another app already owns.
+    taken_shortcuts: Vec<&'static str>,
+    /// What the tray menu was last built from, to avoid needless rebuilds.
+    tray_key: String,
 }
 type Shared = Mutex<AppState>;
 
 #[derive(Serialize)]
+struct Screen {
+    width: f64,
+    height: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Snapshot {
-    settings: Settings,
-    theme: String,
+    doc: Doc,
+    target: Option<String>,
     monitors: Vec<overlay::MonitorInfo>,
+    /// Size of the overlay in CSS pixels, so the preview can match it.
+    screen: Option<Screen>,
+    taken_shortcuts: Vec<&'static str>,
     autostart: bool,
     version: String,
+    platform: &'static str,
 }
 
 fn lock(state: &Shared) -> MutexGuard<'_, AppState> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn overlay_size(app: &AppHandle) -> Option<Screen> {
+    let window = app.get_webview_window("main")?;
+    let scale = window.scale_factor().ok()?;
+    let size = window.inner_size().ok()?.to_logical::<f64>(scale);
+    (size.width > 0.0 && size.height > 0.0).then_some(Screen {
+        width: size.width,
+        height: size.height,
+    })
+}
+
 #[tauri::command]
-fn get_state(app: AppHandle, state: State<'_, Shared>) -> Snapshot {
-    let s = lock(&state);
+fn get_state(app: AppHandle, window: WebviewWindow, state: State<'_, Shared>) -> Snapshot {
+    let mut s = lock(&state);
+    // The overlay asks for state too, and must not use up the target.
+    let target = (window.label() == "settings")
+        .then(|| s.target.take())
+        .flatten();
     Snapshot {
-        settings: s.settings.clone(),
-        theme: s.theme.clone(),
+        doc: s.doc.clone(),
+        target,
         monitors: overlay::monitors(),
+        screen: overlay_size(&app),
+        taken_shortcuts: s.taken_shortcuts.clone(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: app.package_info().version.to_string(),
+        platform: std::env::consts::OS,
     }
 }
 
-#[tauri::command]
-fn update_settings(
-    app: AppHandle,
-    state: State<'_, Shared>,
-    settings: Settings,
-) -> Result<(), String> {
-    let mut s = lock(&state);
-    let settings = settings.sanitized();
-    let moved = s.settings.display != settings.display;
-    s.settings = settings;
+/// Make `doc` the current document: update the overlay, tray and shortcuts, and
+/// save it. Runs on the main thread, like everything that calls it.
+fn apply(app: &AppHandle, doc: Doc) -> Result<(), String> {
+    let doc = doc.sanitized();
+    let (moved, shortcuts_changed) = {
+        let state = app.state::<Shared>();
+        let mut s = lock(&state);
+        let changes = (
+            s.doc.display != doc.display,
+            s.doc.shortcuts != doc.shortcuts,
+        );
+        s.doc = doc.clone();
+        changes
+    };
     if moved {
-        overlay::set_display(&s.settings.display);
+        overlay::set_display(&doc.display);
     }
-    app.emit_to("main", "settings-changed", &s.settings)
-        .map_err(|e| e.to_string())?;
-    settings::save(&app, &s.settings, &s.theme)
+    if shortcuts_changed {
+        register_shortcuts(app, doc.shortcuts);
+    }
+    if let Err(e) = refresh_tray(app) {
+        eprintln!("could not update the tray menu: {e}");
+    }
+    let shown = app
+        .emit_to("main", "overlay-update", &doc)
+        .map_err(|e| e.to_string());
+    settings::save(app, &doc).and(shown)
+}
+
+/// A change made outside the settings window, which then needs to hear about it.
+fn change(app: &AppHandle, edit: impl FnOnce(&mut Doc)) {
+    let mut doc = lock(&app.state::<Shared>()).doc.clone();
+    edit(&mut doc);
+    if let Err(e) = apply(app, doc) {
+        eprintln!("could not save: {e}");
+    }
+    let doc = lock(&app.state::<Shared>()).doc.clone();
+    let _ = app.emit_to("settings", "doc-changed", doc);
 }
 
 #[tauri::command]
-fn update_theme(app: AppHandle, state: State<'_, Shared>, theme: String) -> Result<(), String> {
-    let mut s = lock(&state);
-    s.theme = settings::sanitize_theme(&theme);
-    settings::save(&app, &s.settings, &s.theme)
+fn save_doc(app: AppHandle, doc: Doc) -> Result<(), String> {
+    apply(&app, doc)
+}
+
+/// Returns the new note's id. The window hears about the note itself through
+/// "doc-changed", the same as when it is added from the tray.
+#[tauri::command]
+fn add_note(app: AppHandle) -> Result<String, String> {
+    let mut added = Err(String::new());
+    change(&app, |doc| added = doc.add_note());
+    added
 }
 
 #[tauri::command]
@@ -90,22 +160,56 @@ fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 
-fn open_settings(app: &AppHandle) {
+fn toggle_hidden(app: &AppHandle) {
+    change(app, |doc| doc.hidden = !doc.hidden);
+}
+
+fn register_shortcuts(app: &AppHandle, enabled: bool) {
+    let shortcuts = app.global_shortcut();
+    let _ = shortcuts.unregister_all();
+    let mut taken = Vec::new();
+    if enabled {
+        let edit = shortcuts.on_shortcut(SHORTCUT_EDIT, |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                open_settings(app, None);
+            }
+        });
+        let toggle = shortcuts.on_shortcut(SHORTCUT_TOGGLE, |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                toggle_hidden(app);
+            }
+        });
+        for (name, result) in [(SHORTCUT_EDIT, edit), (SHORTCUT_TOGGLE, toggle)] {
+            if let Err(e) = result {
+                eprintln!("could not register {name}: {e}");
+                taken.push(name);
+            }
+        }
+    }
+    lock(&app.state::<Shared>()).taken_shortcuts = taken;
+}
+
+/// Open the settings window, optionally at a note id or "settings".
+fn open_settings(app: &AppHandle, target: Option<String>) {
     if let Some(w) = app.get_webview_window("settings") {
+        if let Some(target) = target {
+            let _ = app.emit_to("settings", "open-target", target);
+        }
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return;
     }
+    lock(&app.state::<Shared>()).target = target;
     // Building a webview window inside an event handler can deadlock on
     // Windows, so do it from another thread.
     let app = app.clone();
     std::thread::spawn(move || {
         let built =
             WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-                .title("Float Notes - Settings")
-                .inner_size(1040.0, 860.0)
-                .min_inner_size(420.0, 400.0)
+                .title("Float Notes")
+                .inner_size(1180.0, 800.0)
+                .min_inner_size(860.0, 560.0)
                 .prevent_overflow()
                 .center()
                 .build();
@@ -118,40 +222,161 @@ fn open_settings(app: &AppHandle) {
     });
 }
 
+fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
+    let hint = |keys: &'static str| doc.shortcuts.then_some(keys);
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "edit",
+        "Edit notes",
+        true,
+        hint(SHORTCUT_EDIT),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "new",
+        "New note",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&CheckMenuItem::with_id(
+        app,
+        "toggle",
+        "Show on desktop",
+        true,
+        !doc.hidden,
+        hint(SHORTCUT_TOGGLE),
+    )?)?;
+    // One note doesn't need a list: "Show on desktop" does the same job.
+    if doc.notes.len() > 1 {
+        for note in doc.notes.iter().take(TRAY_NOTES) {
+            menu.append(&CheckMenuItem::with_id(
+                app,
+                format!("note:{}", note.id),
+                // A single & would underline the next letter instead of showing.
+                note.title().replace('&', "&&"),
+                !doc.hidden,
+                note.visible,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "settings",
+        "Settings",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        "Quit Float Notes",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
+    let doc = {
+        let state = app.state::<Shared>();
+        let mut s = lock(&state);
+        let notes: Vec<_> = s
+            .doc
+            .notes
+            .iter()
+            .map(|n| (&n.id, n.title(), n.visible))
+            .collect();
+        let key = format!("{:?}{:?}{:?}", s.doc.hidden, s.doc.shortcuts, notes);
+        if key == s.tray_key {
+            return Ok(());
+        }
+        s.tray_key = key;
+        s.doc.clone()
+    };
+    if let Some(tray) = app.tray_by_id("tray") {
+        tray.set_menu(Some(tray_menu(app, &doc)?))?;
+    }
+    Ok(())
+}
+
+fn on_tray_item(app: &AppHandle, id: &str) {
+    match id {
+        "edit" => open_settings(app, None),
+        "new" => {
+            let mut added = Err(String::new());
+            change(app, |doc| added = doc.add_note());
+            open_settings(app, added.ok());
+        }
+        "toggle" => toggle_hidden(app),
+        "settings" => open_settings(app, Some("settings".into())),
+        "quit" => app.exit(0),
+        _ => {
+            if let Some(id) = id.strip_prefix("note:") {
+                change(app, |doc| {
+                    if let Some(note) = doc.notes.iter_mut().find(|n| n.id == id) {
+                        note.visible = !note.visible;
+                    }
+                });
+            }
+        }
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings, &quit])?;
     let mut tray = TrayIconBuilder::with_id("tray")
         .tooltip("Float Notes")
-        .menu(&menu)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "settings" => open_settings(app),
-            "quit" => app.exit(0),
-            _ => {}
-        });
+        // On Windows a click opens the app and a right-click opens the menu.
+        // Mac menu bar items open their menu on any click.
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_tray_icon_event(|tray, event| {
+            let clicked = matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            );
+            if clicked && !cfg!(target_os = "macos") {
+                open_settings(tray.app_handle(), None);
+            }
+        })
+        .on_menu_event(|app, event| on_tray_item(app, event.id().as_ref()));
+    // Mac menu bar icons are a single-colour shape that macOS tints to suit.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray
+            .icon(tauri::include_image!("icons/tray-mac.png"))
+            .icon_as_template(true);
+    }
+    #[cfg(windows)]
     if let Some(icon) = app.default_window_icon().cloned() {
         tray = tray.icon(icon);
     }
     tray.build(app)?;
-    Ok(())
+    refresh_tray(app)
 }
 
 fn main() {
     tauri::Builder::default()
-        // Must be first: a second launch just opens settings in the first.
+        // Must be first: a second launch just opens the window of the first.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            open_settings(app)
+            open_settings(app, None)
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             get_state,
-            update_settings,
-            update_theme,
+            save_doc,
+            add_note,
             set_autostart,
             close_window
         ])
@@ -161,9 +386,19 @@ fn main() {
             }
         })
         .setup(|app| {
-            let (settings, theme) = settings::load(app.handle());
-            let display = settings.display.clone();
-            app.manage::<Shared>(Mutex::new(AppState { settings, theme }));
+            // Live in the menu bar only: no Dock icon, not in Cmd+Tab.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let (doc, first_run) = settings::load(app.handle());
+            let display = doc.display.clone();
+            let shortcuts = doc.shortcuts;
+            app.manage::<Shared>(Mutex::new(AppState {
+                doc,
+                target: None,
+                taken_shortcuts: Vec::new(),
+                tray_key: String::new(),
+            }));
 
             // Created here rather than in Tauri.toml so its page can't ask for
             // state before the line above has run.
@@ -179,12 +414,29 @@ fn main() {
                     .visible(false)
                     .disable_drag_drop_handler()
                     .build()?;
-            overlay::attach(window.hwnd()?, &display);
-            window.show()?;
+            #[cfg(windows)]
+            {
+                overlay::attach(window.hwnd()?, &display);
+                window.show()?;
+            }
+            #[cfg(target_os = "macos")]
+            overlay::attach(&window, &display)?;
 
             build_tray(app.handle())?;
+            register_shortcuts(app.handle(), shortcuts);
+            // The tray icon is easy to miss, so show newcomers where notes are made.
+            if first_run {
+                open_settings(app.handle(), None);
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Float Notes");
+        .build(tauri::generate_context!())
+        .expect("error while running Float Notes")
+        .run(|_app, _event| {
+            // Opening the app again while it runs, from Finder or Spotlight.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                open_settings(_app, None);
+            }
+        });
 }

@@ -1,0 +1,22 @@
+/* How notes look, shared by the overlay and the preview. */
+.spot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.text-widget {
+  flex: none;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Keep letterforms the same at every size (DM Sans and Bricolage have an optical axis). */
+  font-variation-settings: "opsz" 14;
+}
+
+.text-widget.card {
+  padding: 0.7em 0.9em;
+  border-radius: 0.45em;
+}

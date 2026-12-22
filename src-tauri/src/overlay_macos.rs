@@ -1,0 +1,212 @@
+//! AppKit behaviour for the overlay window: the macOS twin of overlay.rs.
+//!
+//! The overlay must cover one screen's work area (no menu bar or Dock), sit just
+//! above the wallpaper and its icons, stay put through Mission Control and Show
+//! Desktop, appear on every Space, never take focus and never eat clicks. A
+//! window level gives us the stacking for free, so all that's left to watch for
+//! is the screens changing.
+
+use block2::RcBlock;
+use objc2::{rc::Retained, MainThreadMarker};
+use objc2_app_kit::{
+    NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWindow,
+    NSWindowCollectionBehavior, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+};
+use objc2_core_foundation::{CFRetained, CFUUID};
+use objc2_core_graphics::{CGWindowLevelForKey, CGWindowLevelKey};
+use objc2_foundation::{ns_string, NSNotification, NSNumber, NSRect};
+use serde::Serialize;
+use std::{
+    cell::RefCell,
+    ptr::NonNull,
+    sync::{Mutex, MutexGuard, OnceLock},
+};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static DISPLAY: Mutex<String> = Mutex::new(String::new());
+/// Last known screens, for callers that aren't on the main thread.
+static MONITORS: Mutex<Vec<MonitorInfo>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// Only ever set on the main thread, which owns the window.
+    static OVERLAY: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+}
+
+// ColorSync has always shipped inside ApplicationServices.
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn CGDisplayCreateUUIDFromDisplayID(display: u32) -> *mut CFUUID;
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MonitorInfo {
+    pub id: String,
+    pub name: String,
+    pub primary: bool,
+    pub width: i32,
+    pub height: i32,
+    /// In AppKit coordinates: origin at the bottom left of the primary screen.
+    #[serde(skip)]
+    work: NSRect,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An id that survives restarts and re-plugging, which display numbers don't.
+fn stable_id(screen: &NSScreen) -> Option<String> {
+    let number = screen
+        .deviceDescription()
+        .objectForKey(ns_string!("NSScreenNumber"))?
+        .downcast::<NSNumber>()
+        .ok()?
+        .unsignedIntValue();
+    // SAFETY: follows the Create rule, so we own the result; it is null for an
+    // unknown display.
+    let uuid = unsafe {
+        let raw = NonNull::new(CGDisplayCreateUUIDFromDisplayID(number))?;
+        CFRetained::from_raw(raw)
+    };
+    Some(CFUUID::new_string(None, Some(&uuid))?.to_string())
+}
+
+fn query(mtm: MainThreadMarker) -> Vec<MonitorInfo> {
+    NSScreen::screens(mtm)
+        .iter()
+        .enumerate()
+        .map(|(i, screen)| {
+            let name = unsafe { screen.localizedName() }.to_string();
+            let size = screen.frame().size;
+            MonitorInfo {
+                id: stable_id(&screen).unwrap_or_else(|| name.clone()),
+                name,
+                // AppKit documents the first screen as the one with the menu bar.
+                primary: i == 0,
+                width: size.width as i32,
+                height: size.height as i32,
+                work: screen.visibleFrame(),
+            }
+        })
+        .collect()
+}
+
+/// All connected monitors, primary first.
+pub fn monitors() -> Vec<MonitorInfo> {
+    if let Some(mtm) = MainThreadMarker::new() {
+        *lock(&MONITORS) = query(mtm);
+    }
+    lock(&MONITORS).clone()
+}
+
+/// Pick the wanted monitor, falling back to the primary if it isn't connected.
+fn pick<'a>(list: &'a [MonitorInfo], wanted: &str) -> Option<&'a MonitorInfo> {
+    let found = match wanted {
+        "primary" => None,
+        "secondary" => list.iter().find(|m| !m.primary),
+        id => list.iter().find(|m| m.id == id),
+    };
+    found
+        .or_else(|| list.iter().find(|m| m.primary))
+        .or_else(|| list.first())
+}
+
+/// Choose which display the overlay lives on. Safe to call from any thread.
+pub fn set_display(display: &str) {
+    *lock(&DISPLAY) = display.to_string();
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(place);
+    }
+}
+
+/// Take over the window and show it. Must be called on the main thread.
+pub fn attach(window: &WebviewWindow, display: &str) -> tauri::Result<()> {
+    let _ = APP.set(window.app_handle().clone());
+    *lock(&DISPLAY) = display.to_string();
+
+    let ptr = window.ns_window()?.cast::<NSWindow>();
+    // SAFETY: Tauri hands out a live NSWindow, and we are on the main thread.
+    let Some(ns) = (unsafe { Retained::retain(ptr) }) else {
+        return Ok(());
+    };
+    let icons = unsafe { CGWindowLevelForKey(CGWindowLevelKey::DesktopIconWindowLevelKey) };
+    ns.setLevel(icons as isize + 1);
+    ns.setIgnoresMouseEvents(true);
+    unsafe {
+        ns.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        // Cmd+H in the settings window must not take the note with it.
+        ns.setCanHide(false);
+    }
+    OVERLAY.set(Some(ns.clone()));
+    place();
+    watch_screens();
+    // Unlike Tauri's show(), this never makes the window key.
+    unsafe { ns.orderFrontRegardless() };
+    Ok(())
+}
+
+fn place() {
+    let list = monitors();
+    let Some(work) = pick(&list, &lock(&DISPLAY)).map(|m| m.work) else {
+        return;
+    };
+    OVERLAY.with_borrow(|overlay| {
+        if let Some(ns) = overlay {
+            if ns.frame() != work {
+                ns.setFrame_display(work, true);
+            }
+        }
+    });
+}
+
+/// Re-fit when screens, resolution or the Dock change. Switching Space re-checks
+/// too, in case the Dock moved without a notification.
+fn watch_screens() {
+    let refit = RcBlock::new(|_: NonNull<NSNotification>| place());
+    unsafe {
+        let app = objc2_foundation::NSNotificationCenter::defaultCenter();
+        let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
+        for (center, name) in [
+            (app, NSApplicationDidChangeScreenParametersNotification),
+            (workspace, NSWorkspaceActiveSpaceDidChangeNotification),
+        ] {
+            let token =
+                center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &refit);
+            // We watch for as long as the app runs.
+            std::mem::forget(token);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mon(id: &str, primary: bool) -> MonitorInfo {
+        MonitorInfo {
+            id: id.into(),
+            name: id.into(),
+            primary,
+            width: 1,
+            height: 1,
+            work: NSRect::ZERO,
+        }
+    }
+
+    #[test]
+    fn picks_monitor_with_fallback() {
+        let two = [mon("A", true), mon("B", false)];
+        assert_eq!(pick(&two, "primary").unwrap().id, "A");
+        assert_eq!(pick(&two, "secondary").unwrap().id, "B");
+        assert_eq!(pick(&two, "B").unwrap().id, "B");
+        assert_eq!(pick(&two, "unplugged").unwrap().id, "A");
+        // Settings copied over from a Windows PC.
+        assert_eq!(pick(&two, r"\\.\DISPLAY2").unwrap().id, "A");
+        assert!(pick(&[], "primary").is_none());
+    }
+}
