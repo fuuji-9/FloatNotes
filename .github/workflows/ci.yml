@@ -74,7 +74,7 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   build-macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -94,10 +94,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-screenshots
+          name: macos-screenshots-intel
           path: shots
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: FloatNotes-macos
           path: releases/
+
+  launch-macos-arm:
+    needs: build-macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FloatNotes-macos
+          path: releases
+      - name: Launch the app on Apple silicon and check it
+        run: |
+          mkdir -p shots app
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg releases/v*/*.dmg
+          cp -R "/tmp/dmg/Float Notes.app" app/
+          swift scripts/smoke-macos.swift "app/Float Notes.app" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screenshots-arm
+          path: shots
+          if-no-files-found: ignore
