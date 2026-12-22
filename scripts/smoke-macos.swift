@@ -80,6 +80,7 @@ screenshot("note")
 run("/usr/bin/open", appPath)
 _ = waitFor("settings after opening the app again") { windows().first { $0.layer == 0 && $0.bounds.width > 300 } }
 check(windows().filter { $0.layer == noteLevel }.count == 1, "opening the app again shows settings, not a second note")
+check(app()!.activationPolicy == .accessory, "still no Dock icon with settings open")
 screenshot("settings")
 
 app()!.hide()

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri merges this into the Mac app's own Info.plist. -->
+<plist version="1.0">
+<dict>
+	<!-- A menu bar app: without this the Dock shows an icon whenever it is opened. -->
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>
