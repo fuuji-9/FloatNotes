@@ -55,3 +55,7 @@ jobs:
         working-directory: src-tauri
         run: cargo build --locked
 
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked
+

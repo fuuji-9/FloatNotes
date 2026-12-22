@@ -1,26 +1,42 @@
-//! The settings model, and loading/saving it through the store plugin.
+//! The document model (every note plus app-wide options), and loading/saving it
+//! through the store plugin.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::collections::HashSet;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 
 const STORE_FILE: &str = ".widget-settings.json";
+/// Where notes are stored since 1.1. Version 1.0 kept its single note under
+/// "settings" and the theme under "uiTheme"; those are read once and left alone.
+const DOC_KEY: &str = "doc";
+const MAX_NOTES: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Settings {
+pub struct Note {
+    pub id: String,
+    pub visible: bool,
     pub text: String,
     pub font_family: String,
     pub font_size: f64,
     pub letter_spacing: f64,
+    pub line_height: f64,
     pub color: String,
     pub font_weight: String,
     pub text_align: String,
     pub vertical_align: String,
+    /// How lines sit within the note: "auto" follows `text_align`, which also
+    /// decides which side of the screen the note is on.
+    pub line_align: String,
+    /// Distance from the edges of the screen, in px.
     pub padding: f64,
-    /// "primary", "secondary" (first non-primary), or a device name like `\\.\DISPLAY2`.
-    pub display: String,
+    /// Widest the note may get, as a percentage of the screen.
+    pub max_width: f64,
+    pub card: bool,
+    pub card_color: String,
+    pub card_opacity: f64,
     pub shadow_color: String,
     pub shadow_opacity: f64,
     pub shadow_offset_x: f64,
@@ -28,24 +44,55 @@ pub struct Settings {
     pub shadow_blur: f64,
 }
 
-impl Default for Settings {
+impl Default for Note {
     fn default() -> Self {
         Self {
-            text: "your text goes here".into(),
+            id: String::new(),
+            visible: true,
+            text: String::new(),
             font_family: "system-ui".into(),
             font_size: 48.0,
             letter_spacing: 0.0,
+            line_height: 1.2,
             color: "#ffffff".into(),
             font_weight: "700".into(),
             text_align: "left".into(),
             vertical_align: "flex-start".into(),
-            padding: 20.0,
-            display: "primary".into(),
+            line_align: "auto".into(),
+            padding: 40.0,
+            max_width: 100.0,
+            card: false,
+            card_color: "#17141c".into(),
+            card_opacity: 0.6,
             shadow_color: "#000000".into(),
             shadow_opacity: 0.7,
             shadow_offset_x: 3.0,
             shadow_offset_y: 3.0,
             shadow_blur: 10.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Doc {
+    pub notes: Vec<Note>,
+    /// Hides every note without changing which ones are switched on.
+    pub hidden: bool,
+    /// "primary", "secondary" (first non-primary), or a device name like `\\.\DISPLAY2`.
+    pub display: String,
+    pub theme: String,
+    pub shortcuts: bool,
+}
+
+impl Default for Doc {
+    fn default() -> Self {
+        Self {
+            notes: Vec::new(),
+            hidden: false,
+            display: "primary".into(),
+            theme: "system".into(),
+            shortcuts: true,
         }
     }
 }
@@ -73,13 +120,35 @@ fn hex_color(value: &mut String, fallback: &str) {
     }
 }
 
-impl Settings {
+/// Merge saved values over the defaults one key at a time, so a single bad
+/// value doesn't throw away everything else.
+fn merge<T: Default + Serialize + DeserializeOwned>(saved: &Value) -> T {
+    let mut merged: Map<String, Value> = match json!(T::default()) {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    if let Value::Object(saved) = saved {
+        for (key, value) in saved {
+            let mut candidate = merged.clone();
+            candidate.insert(key.clone(), value.clone());
+            if serde_json::from_value::<T>(Value::Object(candidate.clone())).is_ok() {
+                merged = candidate;
+            }
+        }
+    }
+    serde_json::from_value(Value::Object(merged)).unwrap_or_default()
+}
+
+impl Note {
     /// Force every field into its valid range.
-    pub fn sanitized(mut self) -> Self {
-        let d = Settings::default();
+    fn sanitized(mut self) -> Self {
+        let d = Note::default();
         clamp(&mut self.font_size, 8.0, 1000.0, d.font_size);
         clamp(&mut self.letter_spacing, -25.0, 100.0, d.letter_spacing);
+        clamp(&mut self.line_height, 0.7, 3.0, d.line_height);
         clamp(&mut self.padding, 0.0, 1000.0, d.padding);
+        clamp(&mut self.max_width, 10.0, 100.0, d.max_width);
+        clamp(&mut self.card_opacity, 0.0, 1.0, d.card_opacity);
         clamp(&mut self.shadow_opacity, 0.0, 1.0, d.shadow_opacity);
         clamp(&mut self.shadow_offset_x, -200.0, 200.0, d.shadow_offset_x);
         clamp(&mut self.shadow_offset_y, -200.0, 200.0, d.shadow_offset_y);
@@ -94,61 +163,152 @@ impl Settings {
             &["flex-start", "center", "flex-end"],
             &d.vertical_align,
         );
+        one_of(
+            &mut self.line_align,
+            &["auto", "left", "center", "right"],
+            &d.line_align,
+        );
         hex_color(&mut self.color, &d.color);
+        hex_color(&mut self.card_color, &d.card_color);
         hex_color(&mut self.shadow_color, &d.shadow_color);
         self
     }
 
-    /// Merge saved values over the defaults one key at a time, so a single bad
-    /// value doesn't throw away everything else.
-    pub fn from_saved(saved: &Value) -> Self {
-        let mut merged: Map<String, Value> = match json!(Settings::default()) {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
-        if let Value::Object(saved) = saved {
-            for (key, value) in saved {
-                let mut candidate = merged.clone();
-                candidate.insert(key.clone(), value.clone());
-                if serde_json::from_value::<Settings>(Value::Object(candidate.clone())).is_ok() {
-                    merged = candidate;
-                }
+    /// First line with something on it, shortened for menus.
+    pub fn title(&self) -> String {
+        let line = self
+            .text
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("Empty note");
+        if line.chars().count() > 32 {
+            let short: String = line.chars().take(31).collect();
+            format!("{}…", short.trim_end())
+        } else {
+            line.into()
+        }
+    }
+}
+
+impl Doc {
+    /// What someone sees the very first time they run the app.
+    pub fn first_run() -> Self {
+        Doc {
+            notes: vec![Note {
+                id: "note-1".into(),
+                text: "Hello! I'm your first note.".into(),
+                ..Note::default()
+            }],
+            ..Doc::default()
+        }
+    }
+
+    /// Valid values everywhere, and a unique id for each note.
+    pub fn sanitized(mut self) -> Self {
+        one_of(&mut self.theme, &["system", "light", "dark"], "system");
+        self.notes.truncate(MAX_NOTES);
+        self.notes = self.notes.into_iter().map(Note::sanitized).collect();
+        let mut seen = HashSet::new();
+        for i in 0..self.notes.len() {
+            if self.notes[i].id.is_empty() || !seen.insert(self.notes[i].id.clone()) {
+                let id = self.free_id();
+                seen.insert(id.clone());
+                self.notes[i].id = id;
             }
         }
-        serde_json::from_value::<Settings>(Value::Object(merged))
-            .unwrap_or_default()
-            .sanitized()
+        self
+    }
+
+    fn free_id(&self) -> String {
+        (1..)
+            .map(|n| format!("note-{n}"))
+            .find(|id| self.notes.iter().all(|note| note.id != *id))
+            .expect("there is always another number")
+    }
+
+    /// Add an empty note in the first free spot on the screen and return its id.
+    pub fn add_note(&mut self) -> Result<String, String> {
+        if self.notes.len() >= MAX_NOTES {
+            return Err(format!("You can have up to {MAX_NOTES} notes."));
+        }
+        const SPOTS: [(&str, &str); 9] = [
+            ("left", "flex-start"),
+            ("right", "flex-start"),
+            ("left", "flex-end"),
+            ("right", "flex-end"),
+            ("center", "center"),
+            ("center", "flex-start"),
+            ("center", "flex-end"),
+            ("left", "center"),
+            ("right", "center"),
+        ];
+        let (h, v) = SPOTS
+            .into_iter()
+            .find(|(h, v)| {
+                self.notes
+                    .iter()
+                    .all(|n| n.text_align != *h || n.vertical_align != *v)
+            })
+            .unwrap_or(SPOTS[0]);
+        let id = self.free_id();
+        self.notes.push(Note {
+            id: id.clone(),
+            text_align: h.into(),
+            vertical_align: v.into(),
+            ..Note::default()
+        });
+        Ok(id)
+    }
+
+    pub fn from_saved(saved: &Value) -> Self {
+        // Notes are merged one by one so that one bad note can't lose the rest.
+        let mut rest = saved.clone();
+        let notes = rest
+            .as_object_mut()
+            .and_then(|map| map.remove("notes"))
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut doc: Doc = merge(&rest);
+        doc.notes = notes
+            .iter()
+            .filter(|n| n.is_object())
+            .map(merge::<Note>)
+            .collect();
+        doc.sanitized()
+    }
+
+    /// Carry over the single note and theme saved by version 1.0.
+    pub fn from_v1(settings: &Value, theme: &Value) -> Self {
+        let mut note: Note = merge(settings);
+        note.id = "note-1".into();
+        // 1.0 used the fonts' own line height, which is about this.
+        note.line_height = 1.33;
+        let mut doc: Doc = merge(&json!({ "display": settings["display"], "theme": theme }));
+        doc.notes = vec![note];
+        doc.sanitized()
     }
 }
 
-pub fn sanitize_theme(theme: &str) -> String {
-    match theme {
-        "light" | "dark" => theme.into(),
-        _ => "system".into(),
-    }
-}
-
-pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Settings, String) {
+/// The saved document, and whether this is the first time the app has run.
+pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Doc, bool) {
     let Ok(store) = app.store(STORE_FILE) else {
-        return (Settings::default(), "system".into());
+        return (Doc::first_run(), true);
     };
-    let settings = Settings::from_saved(&store.get("settings").unwrap_or(Value::Null));
-    let theme = store
-        .get("uiTheme")
-        .and_then(|v| v.as_str().map(sanitize_theme))
-        .unwrap_or_else(|| "system".into());
-    (settings, theme)
+    if let Some(saved) = store.get(DOC_KEY) {
+        return (Doc::from_saved(&saved), false);
+    }
+    if let Some(v1) = store.get("settings") {
+        let theme = store.get("uiTheme").unwrap_or(Value::Null);
+        return (Doc::from_v1(&v1, &theme), false);
+    }
+    (Doc::first_run(), true)
 }
 
 /// Writes are debounced by the store plugin, and flushed on exit.
-pub fn save<R: Runtime>(
-    app: &AppHandle<R>,
-    settings: &Settings,
-    theme: &str,
-) -> Result<(), String> {
+pub fn save<R: Runtime>(app: &AppHandle<R>, doc: &Doc) -> Result<(), String> {
     let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-    store.set("settings", json!(settings));
-    store.set("uiTheme", json!(theme));
+    store.set(DOC_KEY, json!(doc));
     Ok(())
 }
 
@@ -156,33 +316,96 @@ pub fn save<R: Runtime>(
 mod tests {
     use super::*;
 
+    fn note(value: Value) -> Note {
+        Doc::from_saved(&json!({ "notes": [value] }))
+            .notes
+            .remove(0)
+    }
+
     #[test]
     fn keeps_good_values_when_one_is_bad() {
-        let s = Settings::from_saved(&json!({
-            "text": "hi", "fontSize": "huge", "padding": 40, "clickThrough": true
+        let n = note(json!({
+            "text": "hi", "fontSize": "huge", "padding": 44, "clickThrough": true
         }));
-        assert_eq!(s.text, "hi");
-        assert_eq!(s.padding, 40.0);
-        assert_eq!(s.font_size, Settings::default().font_size);
+        assert_eq!(n.text, "hi");
+        assert_eq!(n.padding, 44.0);
+        assert_eq!(n.font_size, Note::default().font_size);
     }
 
     #[test]
     fn clamps_and_replaces_invalid_values() {
-        let s = Settings::from_saved(&json!({
-            "fontSize": 99999, "shadowOpacity": -4, "color": "red;}", "textAlign": "diagonal"
+        let n = note(json!({
+            "fontSize": 99999, "shadowOpacity": -4, "color": "red;}", "textAlign": "diagonal",
+            "maxWidth": 0
         }));
-        assert_eq!(s.font_size, 1000.0);
-        assert_eq!(s.shadow_opacity, 0.0);
-        assert_eq!(s.color, "#ffffff");
-        assert_eq!(s.text_align, "left");
+        assert_eq!(n.font_size, 1000.0);
+        assert_eq!(n.shadow_opacity, 0.0);
+        assert_eq!(n.color, "#ffffff");
+        assert_eq!(n.text_align, "left");
+        assert_eq!(n.max_width, 10.0);
     }
 
     #[test]
-    fn allows_empty_text_and_survives_garbage() {
-        assert_eq!(Settings::from_saved(&json!({ "text": "" })).text, "");
-        assert_eq!(Settings::from_saved(&json!([1, 2])), Settings::default());
+    fn survives_garbage() {
+        assert_eq!(Doc::from_saved(&json!([1, 2])), Doc::default());
+        let doc = Doc::from_saved(&json!({ "notes": [3, { "text": "ok" }], "theme": "pink" }));
+        assert_eq!(doc.notes.len(), 1);
+        assert_eq!(doc.notes[0].text, "ok");
+        assert_eq!(doc.theme, "system");
         // multi-byte characters must not break colour validation
-        let s = Settings::from_saved(&json!({ "color": "\u{20ac}\u{20ac}a" }));
-        assert_eq!(s.color, "#ffffff");
+        let n = note(json!({ "color": "\u{20ac}\u{20ac}a" }));
+        assert_eq!(n.color, "#ffffff");
+    }
+
+    #[test]
+    fn carries_over_version_1() {
+        let v1 = json!({
+            "text": "Ship it", "fontFamily": "Lexend", "fontSize": 90, "padding": 20,
+            "display": "\\\\.\\DISPLAY2", "verticalAlign": "flex-end"
+        });
+        let doc = Doc::from_v1(&v1, &json!("dark"));
+        assert_eq!(doc.notes.len(), 1);
+        assert_eq!(doc.notes[0].text, "Ship it");
+        assert_eq!(doc.notes[0].font_family, "Lexend");
+        assert_eq!(doc.notes[0].padding, 20.0);
+        assert_eq!(doc.notes[0].vertical_align, "flex-end");
+        assert!(doc.notes[0].visible && !doc.notes[0].card);
+        assert_eq!(doc.display, "\\\\.\\DISPLAY2");
+        assert_eq!(doc.theme, "dark");
+        assert_eq!(Doc::from_saved(&json!(doc)), doc);
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        let doc = Doc::from_saved(&json!({ "notes": [{ "id": "a" }, { "id": "a" }, {}] }));
+        let ids: HashSet<_> = doc.notes.iter().map(|n| &n.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert_eq!(doc.notes[0].id, "a");
+    }
+
+    #[test]
+    fn new_notes_take_a_free_spot() {
+        let mut doc = Doc::first_run();
+        doc.add_note().unwrap();
+        assert_eq!(doc.notes[1].text_align, "right");
+        assert_ne!(doc.notes[0].id, doc.notes[1].id);
+        while doc.add_note().is_ok() {}
+        assert_eq!(doc.notes.len(), MAX_NOTES);
+    }
+
+    #[test]
+    fn titles_are_short_and_never_blank() {
+        assert_eq!(
+            note(json!({ "text": "\n  Buy milk \nand eggs" })).title(),
+            "Buy milk"
+        );
+        assert_eq!(note(json!({ "text": " \n" })).title(), "Empty note");
+        assert_eq!(
+            note(json!({ "text": "é".repeat(80) }))
+                .title()
+                .chars()
+                .count(),
+            32
+        );
     }
 }
