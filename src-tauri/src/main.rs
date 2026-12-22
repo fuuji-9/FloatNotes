@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(not(windows))]
-compile_error!("Float Notes only supports Windows");
+#[cfg(not(any(windows, target_os = "macos")))]
+compile_error!("Float Notes only supports Windows and macOS");
 
+#[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod settings;
 
@@ -130,6 +131,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         });
+    // Mac menu bar icons are a single-colour shape that macOS tints to suit.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray
+            .icon(tauri::include_image!("icons/tray-mac.png"))
+            .icon_as_template(true);
+    }
+    #[cfg(windows)]
     if let Some(icon) = app.default_window_icon().cloned() {
         tray = tray.icon(icon);
     }
@@ -161,6 +170,10 @@ fn main() {
             }
         })
         .setup(|app| {
+            // Live in the menu bar only: no Dock icon, not in Cmd+Tab.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             let (settings, theme) = settings::load(app.handle());
             let display = settings.display.clone();
             app.manage::<Shared>(Mutex::new(AppState { settings, theme }));
@@ -179,12 +192,24 @@ fn main() {
                     .visible(false)
                     .disable_drag_drop_handler()
                     .build()?;
-            overlay::attach(window.hwnd()?, &display);
-            window.show()?;
+            #[cfg(windows)]
+            {
+                overlay::attach(window.hwnd()?, &display);
+                window.show()?;
+            }
+            #[cfg(target_os = "macos")]
+            overlay::attach(&window, &display)?;
 
             build_tray(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Float Notes");
+        .build(tauri::generate_context!())
+        .expect("error while running Float Notes")
+        .run(|_app, _event| {
+            // Opening the app again while it runs, from Finder or Spotlight.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                open_settings(_app);
+            }
+        });
 }
