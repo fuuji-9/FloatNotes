@@ -55,6 +55,15 @@ func screenshot(_ name: String) {
 }
 
 let noteLevel = Int(CGWindowLevelForKey(.desktopIconWindow)) + 1
+
+// A first launch opens the editor too, so start as someone who already has a note.
+let store = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/\(bundleId)/.widget-settings.json")
+if !FileManager.default.fileExists(atPath: store.path) {
+    try! FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! #"{"settings":{"text":"Hello from the Mac"}}"#.write(to: store, atomically: true, encoding: .utf8)
+}
+
 run("/usr/bin/open", appPath)
 let note = waitFor("the note") { windows().first { $0.layer == noteLevel } }
 check(true, "the note sits just above the desktop icons")

@@ -1,386 +1,167 @@
 <!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Float Notes</title>
+    <link rel="stylesheet" href="/src/fonts.css" />
+    <link rel="stylesheet" href="/src/notes.css" />
+    <link rel="stylesheet" href="/src/settings.css" />
+    <script type="module" src="/src/settings.ts"></script>
+  </head>
+  <body>
+    <nav class="rail" aria-label="Notes">
+      <p class="wordmark">Float Notes</p>
+      <button type="button" class="new" id="new"><span aria-hidden="true">+</span> New note</button>
+      <ul id="list"></ul>
+      <button type="button" class="nav" id="open-settings">Settings</button>
+    </nav>
 
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Float Notes - Settings</title>
-  <script type="module" src="/src/settings.ts"></script>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: light-dark(#ddd, #1f1f1f);
-      --text: light-dark(#111, #f2f2f2);
-      --border: light-dark(#bbb, #444);
-      --row-bg: transparent;
-      --control-bg: light-dark(#fff, #2a2a2a);
-      --control-h: 36px;
-      --radius: 4px;
-      --accent: #2b6cff;
-      --seg-active: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.18));
-      --danger: light-dark(#b00020, #ff8a80);
-    }
+    <main id="page-notes">
+      <div class="banner" id="hidden-banner" hidden>
+        <span>Your notes are hidden from the desktop.</span>
+        <button type="button" id="unhide">Show them</button>
+      </div>
 
-    :root[data-theme="light"] { color-scheme: light; }
-    :root[data-theme="dark"] { color-scheme: dark; }
-
-    body {
-      font-family: "Helvetica Neue", Helvetica, Arial, "Segoe UI", Roboto, "Noto Sans", sans-serif, system-ui;
-      background-color: var(--bg);
-      color: var(--text);
-      margin: 0;
-    }
-
-    .container {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 16px;
-      box-sizing: border-box;
-    }
-
-    .version-note {
-      display: block;
-      margin-top: 24px;
-      font-size: 0.7rem;
-      color: var(--text);
-      opacity: 0.65;
-      text-align: right;
-      pointer-events: none;
-    }
-
-    /* Column-based layout */
-    .columns {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      column-gap: 40px;
-      /* uniform gutters between columns */
-      align-items: start;
-      border-top: 1px solid var(--border);
-      /* single solid divider above */
-    }
-
-    /* Each column panel */
-    .columns>.setsec {
-      position: relative;
-      border-top: none;
-    }
-
-    /* Center vertical divider in the gutter using a pseudo-element */
-    .columns>.setsec:not(:last-child)::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      right: -20px;
-      /* half of column-gap */
-      width: 1px;
-      background: var(--border);
-    }
-
-    .row {
-      display: block;
-      margin-bottom: 25px;
-    }
-
-    .setsec .row:not(:first-child) {
-      margin-top: 16px;
-    }
-
-    /* ensures spacing above e.g., Weight */
-    .field {
-      display: grid;
-      grid-template-rows: auto auto;
-      row-gap: 6px;
-    }
-
-    .w1,
-    .w2,
-    .span3 {
-      grid-column: auto;
-    }
-
-    h2 {
-      font-size: 2em;
-      margin-top: 0;
-    }
-
-    label {
-      color: var(--text);
-      font-size: 13px;
-      opacity: .9;
-      display: block;
-      margin: 0 0 4px 0;
-    }
-
-    input[type="text"],
-    input[type="number"],
-    select,
-    textarea {
-      padding: 6px 8px;
-      width: 100%;
-      color: var(--text);
-      background-color: var(--control-bg);
-      border: 1px solid var(--border);
-      display: block;
-      box-sizing: border-box;
-      min-width: 0;
-      height: var(--control-h);
-      border-radius: var(--radius);
-    }
-
-    .setsec {
-      width: 100%;
-      border-top: 1px solid var(--border);
-      margin-top: 2px;
-    }
-
-    /* Improve dropdown option readability in dark mode */
-    select,
-    option,
-    optgroup {
-      background-color: var(--control-bg);
-      color: var(--text);
-    }
-
-    select:focus {
-      outline: none;
-      border-color: var(--text);
-    }
-
-    /* Color input should visually be just the color swatch, same size as other fields */
-    input[type="color"] {
-      width: 100%;
-      height: var(--control-h);
-      padding: 0;
-      border: 1px solid var(--border);
-      background: none;
-      box-sizing: border-box;
-      appearance: none;
-      -webkit-appearance: none;
-      border-radius: var(--radius);
-    }
-
-    input[type="color"]::-webkit-color-swatch-wrapper {
-      padding: 0;
-      border-radius: var(--radius);
-    }
-
-    input[type="color"]::-webkit-color-swatch {
-      border: none;
-      border-radius: var(--radius);
-    }
-
-    /* Segmented control styles for theme selector */
-    .segmented {
-      display: inline-grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      overflow: hidden;
-      background: var(--row-bg);
-    }
-
-    .segmented .seg {
-      height: var(--control-h);
-      padding: 4px 12px;
-      background: transparent;
-      border: 0;
-      color: var(--text);
-      cursor: pointer;
-    }
-
-    .segmented .seg+.seg {
-      border-left: 1px solid var(--border);
-    }
-
-    .segmented .seg[aria-pressed="true"] { background: var(--seg-active); }
-
-    input.num {
-      width: 100%;
-    }
-
-    .spacer {
-      margin-left: 0;
-    }
-
-    .fill {
-      grid-column: 1 / -1;
-      width: 100%;
-    }
-
-
-    .actions { margin-top: 24px; display: flex; gap: 8px; }
-    .actions button { height: var(--control-h); padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--row-bg); color: var(--text); cursor: pointer; }
-    .actions button:active { background: var(--seg-active); }
-    #close { background: var(--accent); color: #fff; border-color: var(--accent); }
-    #close:hover { filter: brightness(0.96); }
-
-    .footer { border-top: 1px solid var(--border); }
-    #error { margin-top: 12px; color: var(--danger); font-size: 13px; }
-    #error:empty { display: none; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-    /* Theme field placed in grid below the title; no absolute positioning */
-    /* Note field larger and pleasant to type in */
-    #text { min-height: 140px; font-size: 18px; line-height: 1.5; font-family: inherit; }
-
-    @media (max-width: 880px) {
-      .row {
-        grid-template-columns: 1fr;
-      }
-
-      .columns {
-        grid-template-columns: 1fr 1fr;
-      }
-
-      .columns>.setsec {
-        padding: 0;
-      }
-
-      .columns>.setsec:not(:last-child)::after {
-        display: none;
-      }
-    }
-  </style>
-</head>
-
-<body>
-  <div class="container">
-    <h3>Your Note</h3>
-    <div class="row">
-      <textarea id="text" class="fill" rows="3" aria-label="Your note" placeholder="your text goes here"></textarea>
-    </div>
-    <div class="columns">
-      <div class="setsec">
-        <h3>Font Settings</h3>
-        <div class="row">
-          <div class="field">
-            <label for="fontFamily">Font family</label>
-            <select id="fontFamily" class="w2"></select>
+      <section class="work" id="work">
+        <div class="bar">
+          <div class="scenes" role="group" aria-label="Preview background">
+            <button type="button" data-scene="dusk" title="Colourful background" aria-label="Colourful background"></button>
+            <button type="button" data-scene="day" title="Light background" aria-label="Light background"></button>
+            <button type="button" data-scene="night" title="Dark background" aria-label="Dark background"></button>
+          </div>
+          <span class="hint" id="preview-hint">Drag a note to move it</span>
+          <button type="button" class="quiet" id="undo">Undo</button>
+          <button type="button" class="quiet" id="redo">Redo</button>
+        </div>
+        <div class="stage-fit" id="stage-fit">
+          <div class="stage" id="stage">
+            <div class="zones" id="zones" aria-hidden="true"></div>
+            <div class="screen" id="screen"></div>
           </div>
         </div>
-        <div class="row">
+        <div class="write">
+          <label for="text">Your note</label>
+          <textarea id="text" placeholder="Type something you want to keep in sight"></textarea>
+          <div class="note-actions">
+            <label class="switch"><input type="checkbox" id="visible" role="switch" /> Show on desktop</label>
+            <button type="button" class="quiet" id="duplicate">Duplicate</button>
+            <button type="button" class="quiet danger" id="delete">Delete</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" id="inspector" aria-label="Style">
+        <section>
+          <h2>Look</h2>
+          <div class="looks" id="looks"></div>
+        </section>
+        <section>
+          <h2>Position</h2>
+          <div class="position">
+            <div class="grid9" id="grid9" role="group" aria-label="Position on screen"></div>
+            <div class="sliders" id="position-sliders"></div>
+          </div>
+        </section>
+        <section>
+          <h2>Text</h2>
+          <div class="fonts" id="fonts" role="group" aria-label="Font"></div>
+          <div id="size-slider"></div>
           <div class="field">
             <label for="fontWeight">Weight</label>
-            <select id="fontWeight" class="w2"></select>
+            <select id="fontWeight"></select>
           </div>
-        </div>
-        <div class="row">
           <div class="field">
-            <label for="fontSize">Font size (px)</label>
-            <input id="fontSize" class="num w2" type="number" min="8" max="1000" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="letterSpacing">Letter spacing (px)</label>
-            <input id="letterSpacing" class="num w2" type="number" min="-25" max="100" step="0.5" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="color">Color</label>
-            <input id="color" class="w2" type="color" />
-          </div>
-        </div>
-      </div>
-      <div class="setsec">
-        <h3>Drop Shadow</h3>
-        <div class="row">
-          <div class="field">
-            <label for="shadowColor">Color</label>
-            <input id="shadowColor" class="w2" type="color" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="shadowBlur">Blur</label>
-            <input id="shadowBlur" class="num w2" type="number" min="0" max="200" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="shadowOpacity">Opacity</label>
-            <input id="shadowOpacity" class="num w2" type="number" min="0" max="1" step="0.01" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="shadowOffsetX">Offset X (px)</label>
-            <input id="shadowOffsetX" class="num w2" type="number" min="-200" max="200" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="shadowOffsetY">Offset Y (px)</label>
-            <input id="shadowOffsetY" class="num w2" type="number" min="-200" max="200" />
-          </div>
-        </div>
-      </div>
-      <div class="setsec">
-        <h3>Layout</h3>
-        <div class="row">
-          <div class="field">
-            <label for="textAlign">Horizontal align</label>
-            <select id="textAlign" class="w2">
+            <label for="lineAlign">Line up text</label>
+            <select id="lineAlign">
+              <option value="auto">To match position</option>
               <option value="left">Left</option>
               <option value="center">Center</option>
               <option value="right">Right</option>
             </select>
           </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="verticalAlign">Vertical align</label>
-            <select id="verticalAlign" class="w2">
-              <option value="flex-start">Top</option>
-              <option value="center">Center</option>
-              <option value="flex-end">Bottom</option>
-            </select>
+          <div class="swatches" id="color" role="group" aria-label="Text colour"></div>
+          <details>
+            <summary>Spacing</summary>
+            <div class="sliders" id="spacing-sliders"></div>
+          </details>
+        </section>
+        <section>
+          <h2>Background</h2>
+          <label class="switch"><input type="checkbox" id="card" role="switch" /> Put a card behind the text</label>
+          <div id="card-options">
+            <div class="swatches" id="cardColor" role="group" aria-label="Card colour"></div>
+            <div class="sliders" id="card-sliders"></div>
           </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="padding">Padding (px)</label>
-            <input id="padding" class="num w2" type="number" min="0" max="1000" />
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="display">Display</label>
-            <select id="display" class="w2"></select>
-          </div>
-        </div>
-      </div>
-      <div class="setsec">
-        <h3>System Settings</h3>
-        <div class="row">
-          <div class="field check">
-            <label><input id="autostart" type="checkbox" /> Start with Windows</label>
-          </div>
-        </div>
-        <div class="row">
-          <div class="field">
-            <label>Settings Theme</label>
-            <div class="segmented theme-seg" role="group" aria-label="Settings theme">
-              <button type="button" class="seg" data-value="system">Auto</button>
-              <button type="button" class="seg" data-value="light">Light</button>
-              <button type="button" class="seg" data-value="dark">Dark</button>
+        </section>
+        <section>
+          <h2>Shadow</h2>
+          <div class="segmented" id="shadows" role="group" aria-label="Shadow"></div>
+          <details>
+            <summary>Fine-tune</summary>
+            <div class="swatches" id="shadowColor" role="group" aria-label="Shadow colour"></div>
+            <div class="sliders" id="shadow-sliders"></div>
+          </details>
+        </section>
+      </aside>
+
+      <section class="blank" id="blank" hidden>
+        <p>No notes yet</p>
+        <span>A note stays on your desktop, behind your windows, where you'll keep seeing it.</span>
+        <button type="button" class="new" id="blank-new">Write a note</button>
+      </section>
+    </main>
+
+    <main id="page-settings" hidden>
+      <div class="settings">
+        <h1>Settings</h1>
+        <section>
+          <h2>Desktop</h2>
+          <label class="setting">
+            <span>Show notes on the desktop<small>Turn off to hide every note for now.</small></span>
+            <input type="checkbox" id="shown" role="switch" />
+          </label>
+          <label class="setting">
+            <span>Display<small>The screen your notes appear on.</small></span>
+            <select id="display"></select>
+          </label>
+          <label class="setting">
+            <span><span id="autostart-label">Start with Windows</span><small>Your notes are there as soon as you sign in.</small></span>
+            <input type="checkbox" id="autostart" role="switch" />
+          </label>
+        </section>
+        <section>
+          <h2>Appearance</h2>
+          <div class="setting">
+            <span>Theme<small>For this window only. Notes keep their own colours.</small></span>
+            <div class="segmented" id="themes" role="group" aria-label="Theme">
+              <button type="button" data-theme-value="system">Auto</button>
+              <button type="button" data-theme-value="light">Light</button>
+              <button type="button" data-theme-value="dark">Dark</button>
             </div>
           </div>
-        </div>
+        </section>
+        <section>
+          <h2>Keyboard shortcuts</h2>
+          <label class="setting">
+            <span>Shortcuts that work in any app<small>Turn off if they clash with another program.</small></span>
+            <input type="checkbox" id="shortcuts" role="switch" />
+          </label>
+          <dl id="global-keys"></dl>
+          <p class="setting-note">In this window</p>
+          <dl id="window-keys"></dl>
+        </section>
+        <section>
+          <h2>About</h2>
+          <p class="about" id="version"></p>
+        </section>
       </div>
-    </div>
-    <div class="footer">
-      <div class="actions">
-        <button type="button" id="close">Save and Close</button>
-        <button type="button" id="reset">Undo changes</button>
-      </div>
-      <div id="error" role="alert"></div>
-      <div class="version-note" id="version"></div>
-    </div>
-  </div>
-</body>
+    </main>
 
+    <div class="toast" id="toast" role="status" hidden>
+      <span id="toast-text"></span>
+      <button type="button" id="toast-undo">Undo</button>
+    </div>
+    <div class="error" id="error" role="alert"></div>
+  </body>
 </html>

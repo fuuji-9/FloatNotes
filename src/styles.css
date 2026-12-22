@@ -8,16 +8,7 @@ body {
 #overlay-root {
   position: fixed;
   inset: 0;
-  display: flex;
-  box-sizing: border-box;
   pointer-events: none;
   user-select: none;
-}
-
-.text-widget {
-  max-width: 100%;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  /* Keep letterforms the same at every size (DM Sans and Bricolage have an optical axis). */
-  font-variation-settings: "opsz" 14;
+  -webkit-user-select: none;
 }
