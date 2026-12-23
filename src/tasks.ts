@@ -34,6 +34,8 @@ export function setDone(text: string, index: number, done: boolean): string {
     .join("\n");
 }
 
+const TICK = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 6.4 5 8.6 9.3 3.7"/></svg>`;
+
 /** Fill a note's element with its text, drawing a tick box for each item. */
 export function fillText(el: HTMLElement, text: string) {
   if (!hasTasks(text)) {
@@ -54,6 +56,7 @@ export function fillText(el: HTMLElement, text: string) {
       task.setAttribute("role", "checkbox");
       task.setAttribute("aria-checked", String(l.done));
       const box = document.createElement("i");
+      if (l.done) box.innerHTML = TICK;
       const label = document.createElement("span");
       // A zero-width space keeps an item with no words yet as tall as the others.
       label.textContent = l.text || "\u200b";

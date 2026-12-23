@@ -47,7 +47,6 @@ fn lock() -> MutexGuard<'static, Vec<Area>> {
 
 /// Set which parts of the overlay take clicks.
 pub fn set_areas(areas: Vec<Area>) {
-    eprintln!("DIAG areas {areas:?}");
     *lock() = areas;
     WATCHER.call_once(|| {
         std::thread::spawn(watch);
@@ -78,10 +77,8 @@ fn watch() {
         if wanted != taking {
             taking = wanted;
             overlay::set_clickable(taking);
-            eprintln!("DIAG taking {taking} at {pointer:?}");
         }
         if pointer != last {
-            eprintln!("DIAG pointer {pointer:?}");
             last = pointer;
             moved = Instant::now();
         }

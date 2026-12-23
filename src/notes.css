@@ -37,7 +37,6 @@
 }
 .task > span { min-width: 0; }
 .task > i {
-  position: relative;
   flex: none;
   box-sizing: border-box;
   width: 0.82em;
@@ -46,18 +45,11 @@
   margin-top: calc((1lh - 0.82em) / 2);
   border: max(1px, 0.075em) solid currentColor;
   border-radius: 0.2em;
-  filter: drop-shadow(var(--note-shadow, 0 0 0 transparent));
+  box-shadow: var(--note-shadow);
 }
-.task[aria-checked="true"] > i::after {
-  content: "";
-  position: absolute;
-  left: 0.21em;
-  top: 0.04em;
-  width: 0.17em;
-  height: 0.36em;
-  border: solid currentColor;
-  border-width: 0 0.1em 0.1em 0;
-  transform: rotate(43deg);
-}
-.task[aria-checked="true"] > i { opacity: 0.7; }
-.task[aria-checked="true"] > span { opacity: 0.55; text-decoration: line-through; text-decoration-thickness: 0.06em; }
+.task svg { display: block; width: 100%; height: 100%; }
+.task path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Faded with colour rather than opacity or filters, which leave stray marks behind
+   on a see-through window on macOS. */
+.task[aria-checked="true"] { color: color-mix(in srgb, currentColor 58%, transparent); }
+.task[aria-checked="true"] > span { text-decoration: line-through; text-decoration-thickness: 0.06em; }

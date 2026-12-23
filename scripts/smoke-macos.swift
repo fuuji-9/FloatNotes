@@ -77,35 +77,35 @@ check(app()!.activationPolicy == .accessory, "no Dock icon")
 check(!app()!.isActive, "the note did not take focus")
 screenshot("note")
 
-// The one to-do item is in the middle of the screen. AppKit says which window a
-// click would go to, leaving out those that ignore the mouse.
-func takesClicks(_ at: CGPoint) -> Bool {
-    let number = NSWindow.windowNumber(at: NSPoint(x: at.x, y: screen.frame.maxY - at.y), belowWindowWithWindowNumber: 0)
-    let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(number)) as? [[String: Any]]
-    return info?.first?[kCGWindowOwnerPID as String] as? Int32 == app()?.processIdentifier
-}
-func mouse(_ type: CGEventType, _ at: CGPoint) {
-    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
+// The one to-do item is in the middle of the screen.
+func click(_ at: CGPoint) {
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
+        // The note needs a moment to notice the pointer.
+        RunLoop.current.run(until: Date().addingTimeInterval(type == .mouseMoved ? 0.5 : 0.05))
+    }
 }
 func text() -> String { (try? String(contentsOf: store, encoding: .utf8)) ?? "" }
 
 let item = CGPoint(x: note.bounds.midX, y: note.bounds.midY)
-let empty = CGPoint(x: note.bounds.midX, y: note.bounds.midY + 250)
+let beside = CGPoint(x: item.x, y: item.y + 250)
 if text().contains("☐ Tick me") {
-    mouse(.mouseMoved, empty)
-    RunLoop.current.run(until: Date().addingTimeInterval(1))
-    check(!takesClicks(empty), "clicks beside the list go to the desktop")
-    mouse(.mouseMoved, item)
-    _ = waitFor("the item to take clicks") { takesClicks(item) ? true : nil }
-    mouse(.leftMouseDown, item)
-    mouse(.leftMouseUp, item)
-    _ = waitFor("the item to be ticked") { text().contains("☑ Tick me") ? true : nil }
-    check(true, "one click on the desktop ticks a to-do item")
-    print("info: active after the click: \(app()!.isActive)")
+    // The page may still be loading, so try more than once. A click only ever
+    // lands while the box is empty, so it can't untick it again.
+    _ = waitFor("a click on the desktop to tick the item") { () -> Bool? in
+        if text().contains("☑ Tick me") { return true }
+        click(item)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        return text().contains("☑ Tick me") ? true : nil
+    }
+    check(true, "a click on the desktop ticks a to-do item")
     screenshot("ticked")
-    mouse(.mouseMoved, empty)
-    _ = waitFor("the desktop to get its clicks back") { takesClicks(empty) ? nil : true }
-    check(true, "clicks go to the desktop again")
+    // Finder owns the desktop, so it comes to the front when a click reaches it.
+    click(beside)
+    _ = waitFor("a click beside the item to reach the desktop") {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" ? true : nil
+    }
+    check(text().contains("☑ Tick me"), "a click beside the item goes to the desktop")
 }
 
 run("/usr/bin/open", appPath)
