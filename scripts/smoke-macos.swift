@@ -78,12 +78,18 @@ check(!app()!.isActive, "the note did not take focus")
 screenshot("note")
 
 // The one to-do item is in the middle of the screen.
+func mouse(_ type: CGEventType, _ at: CGPoint, then pause: Double) {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
+    RunLoop.current.run(until: Date().addingTimeInterval(pause))
+}
 func click(_ at: CGPoint) {
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
-        // The note needs a moment to notice the pointer.
-        RunLoop.current.run(until: Date().addingTimeInterval(type == .mouseMoved ? 0.5 : 0.05))
+    // Glide in like a hand would. After a single jump, macOS can still send the
+    // click to the window that was under the pointer before.
+    for left in stride(from: 100.0, through: 0, by: -5) {
+        mouse(.mouseMoved, CGPoint(x: at.x, y: at.y + left), then: 0.015)
     }
+    mouse(.leftMouseDown, at, then: 0.05)
+    mouse(.leftMouseUp, at, then: 0.05)
 }
 func text() -> String { (try? String(contentsOf: store, encoding: .utf8)) ?? "" }
 
