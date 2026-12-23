@@ -86,8 +86,6 @@ jobs:
         run: |
           npx tauri build --debug --bundles app
           A="src-tauri/target/debug/bundle/macos/Float Notes.app"
-          swift scripts/smoke-macos.swift "$A" || true
-          sleep 3
           swift scripts/diagnose.swift "$A"
 
   build-macos:

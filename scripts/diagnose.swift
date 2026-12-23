@@ -8,10 +8,23 @@ run("/usr/bin/open", CommandLine.arguments[1])
 wait(8)
 let s = NSScreen.screens[0]
 let c = CGPoint(x: s.visibleFrame.midX, y: s.frame.maxY - s.visibleFrame.midY)
-func post(_ t: CGEventType) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: c, mouseButton: .left)!.post(tap: .cghidEventTap) }
-for i in 0..<6 {
-    if i > 0 { post(.mouseMoved); wait(0.5); post(.leftMouseDown); post(.leftMouseUp); wait(1.5) }
-    run("/usr/sbin/screencapture", "-x", "-R\(Int(c.x) - 500),\(Int(c.y) - 160),1000,320", "/tmp/s.png")
-    run("/usr/bin/sips", "-Z", "800", "-s", "format", "jpeg", "-s", "formatOptions", "60", "/tmp/s.png", "--out", "/tmp/s.jpg")
-    print("SHOT b\(i) " + ((try? Data(contentsOf: URL(fileURLWithPath: "/tmp/s.jpg")))?.base64EncodedString() ?? "none"))
+func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap) }
+func ticked() -> Bool { ((try? String(contentsOf: store, encoding: .utf8)) ?? "").contains("☑ Tick me") }
+let beside = CGPoint(x: c.x, y: c.y + 250)
+func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "-" }
+for way in ["jump", "glide", "jump-then-nudge", "glide-quick"] {
+    for n in 0..<5 {
+        post(.mouseMoved, beside); wait(0.5); post(.leftMouseDown, beside); post(.leftMouseUp, beside); wait(1)
+        let before = ticked(), was = front()
+        switch way {
+        case "jump": post(.mouseMoved, c); wait(0.5)
+        case "jump-then-nudge": post(.mouseMoved, c); wait(0.3); post(.mouseMoved, CGPoint(x: c.x + 2, y: c.y)); wait(0.1)
+        default:
+            // A hand moving to the item: 250 px in about a third of a second.
+            for k in 1...30 { post(.mouseMoved, CGPoint(x: c.x, y: beside.y - 250 * Double(k) / 30)); wait(0.011) }
+            wait(way == "glide" ? 0.2 : 0.03)
+        }
+        post(.leftMouseDown, c); wait(0.06); post(.leftMouseUp, c); wait(1.2)
+        print("RESULT \(way) \(n): \(before != ticked() ? "worked" : "MISSED") front before \(was), after \(front())")
+    }
 }
