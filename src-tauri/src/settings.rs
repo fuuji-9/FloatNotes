@@ -12,6 +12,10 @@ const STORE_FILE: &str = ".widget-settings.json";
 /// "settings" and the theme under "uiTheme"; those are read once and left alone.
 const DOC_KEY: &str = "doc";
 const MAX_NOTES: usize = 50;
+/// A line of a note that starts with one of these is a to-do item. Keep in step
+/// with src/tasks.ts.
+const TASK_OPEN: char = '☐';
+const TASK_DONE: char = '☑';
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -179,7 +183,7 @@ impl Note {
         let line = self
             .text
             .lines()
-            .map(str::trim)
+            .map(|l| l.trim_start_matches([TASK_OPEN, TASK_DONE]).trim())
             .find(|l| !l.is_empty())
             .unwrap_or("Empty note");
         if line.chars().count() > 32 {
@@ -259,6 +263,48 @@ impl Doc {
             ..Note::default()
         });
         Ok(id)
+    }
+
+    /// Add a to-do list and return its id.
+    pub fn add_todo(&mut self) -> Result<String, String> {
+        let id = self.add_note()?;
+        if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
+            // A compact card: a list is longer than a note, and needs its boxes
+            // lined up and readable over any wallpaper.
+            *note = Note {
+                text: format!("To do\n{TASK_OPEN} "),
+                font_family: "DM Sans".into(),
+                font_weight: "500".into(),
+                font_size: 30.0,
+                line_height: 1.35,
+                line_align: "left".into(),
+                card: true,
+                card_opacity: 0.62,
+                shadow_opacity: 0.0,
+                shadow_offset_x: 0.0,
+                shadow_offset_y: 0.0,
+                shadow_blur: 0.0,
+                ..note.clone()
+            };
+        }
+        Ok(id)
+    }
+
+    /// Tick or untick the to-do item on one line of a note. Does nothing if that
+    /// line isn't an item, as the note may have changed since it was drawn.
+    pub fn set_task(&mut self, id: &str, line: usize, done: bool) {
+        let Some(note) = self.notes.iter_mut().find(|n| n.id == id) else {
+            return;
+        };
+        let mut lines: Vec<String> = note.text.split('\n').map(String::from).collect();
+        let Some(item) = lines.get_mut(line) else {
+            return;
+        };
+        if let Some(rest) = item.strip_prefix([TASK_OPEN, TASK_DONE]) {
+            let mark = if done { TASK_DONE } else { TASK_OPEN };
+            *item = format!("{mark}{rest}");
+            note.text = lines.join("\n");
+        }
     }
 
     pub fn from_saved(saved: &Value) -> Self {
@@ -394,12 +440,43 @@ mod tests {
     }
 
     #[test]
+    fn ticks_only_the_item_that_was_clicked() {
+        let mut doc = Doc::from_saved(&json!({ "notes": [
+            { "id": "a", "text": "Today\n☐ Buy milk\n\n☑ Call Sam" },
+            { "id": "b", "text": "☐ Other" }
+        ] }));
+        doc.set_task("a", 1, true);
+        doc.set_task("a", 3, false);
+        assert_eq!(doc.notes[0].text, "Today\n☑ Buy milk\n\n☐ Call Sam");
+        let before = doc.clone();
+        doc.set_task("a", 1, true);
+        doc.set_task("a", 0, true);
+        doc.set_task("a", 99, true);
+        doc.set_task("gone", 0, true);
+        assert_eq!(doc, before);
+    }
+
+    #[test]
+    fn new_lists_start_with_an_open_item() {
+        let mut doc = Doc::first_run();
+        let id = doc.add_todo().unwrap();
+        assert_eq!(doc.notes[1].id, id);
+        assert_eq!(doc.notes[1].text_align, "right");
+        assert_eq!(doc.notes[1].text, "To do\n☐ ");
+        assert_eq!(doc.clone().sanitized(), doc);
+    }
+
+    #[test]
     fn titles_are_short_and_never_blank() {
         assert_eq!(
             note(json!({ "text": "\n  Buy milk \nand eggs" })).title(),
             "Buy milk"
         );
         assert_eq!(note(json!({ "text": " \n" })).title(), "Empty note");
+        assert_eq!(
+            note(json!({ "text": "☐ \n☑ Pay rent" })).title(),
+            "Pay rent"
+        );
         assert_eq!(
             note(json!({ "text": "é".repeat(80) }))
                 .title()

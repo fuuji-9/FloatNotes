@@ -15,6 +15,7 @@ import {
   type ThemeMode,
 } from "./config";
 import { fontStyle, HORIZONTAL, renderNotes, rgba, VERTICAL } from "./render";
+import { addBoxes, hasDone, hasTasks, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, withoutBox } from "./tasks";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => el<HTMLInputElement>(id);
@@ -106,17 +107,42 @@ function hideToast() {
 const title = (note: Note) =>
   note.text
     .split("\n")
-    .map((line) => line.trim())
+    .map((line) => withoutBox(line).trim())
     .find(Boolean) ?? "Empty note";
 
-async function addNote() {
+async function addNote(command: "add_note" | "add_todo" = "add_note") {
   try {
-    selected = await invoke<string>("add_note");
+    selected = await invoke<string>(command);
     showPage("notes");
-    el("text").focus();
+    focusText();
   } catch (err) {
     showError(typeof err === "string" && err ? err : "Couldn't add a note.", err);
   }
+}
+
+/** Carry on writing from the end of the note. */
+function focusText() {
+  const box = el<HTMLTextAreaElement>("text");
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
+function toggleBoxes() {
+  const note = current();
+  if (!note) return;
+  if (hasTasks(note.text)) edit({ text: removeBoxes(note.text) });
+  // Boxes only line up when the lines start at the same place.
+  else edit({ text: addBoxes(note.text), lineAlign: note.lineAlign === "auto" ? "left" : note.lineAlign });
+  focusText();
+}
+
+function toggleTask({ id, line, done }: { id: string; line: number; done: boolean }) {
+  const note = doc.notes.find((n) => n.id === id);
+  if (!note) return;
+  remember();
+  note.text = setDone(note.text, line, !done);
+  void save();
+  sync();
 }
 
 function duplicateNote() {
@@ -249,6 +275,7 @@ function setUpDragging() {
     const id = (down.target as HTMLElement).closest<HTMLElement>(".text-widget")?.dataset.id;
     if (!id || down.button !== 0) return;
     down.preventDefault();
+    const task = taskAt(down.target);
     if (id !== selected) {
       selected = id;
       sync();
@@ -277,6 +304,7 @@ function setUpDragging() {
       window.removeEventListener("pointercancel", cancel);
       stage.classList.remove("moving");
       if (dropped && zone >= 0) moveTo(zone);
+      else if (dropped && task) toggleTask(task);
       else drawPreview();
     };
     const up = () => stop(true);
@@ -487,10 +515,13 @@ function buildControls() {
   slider("shadow-sliders", "shadowOffsetY", { label: "Move down", range: [-40, 40], limits: [-200, 200] });
 
   const text = el<HTMLTextAreaElement>("text");
+  setUpTaskTyping(text);
   text.addEventListener("input", () => edit({ text: text.value }));
   syncers.push((note) => {
     // Setting the same value would move the cursor to the end.
     if (text.value !== note.text) text.value = note.text;
+    el("boxes").textContent = hasTasks(note.text) ? "Remove tick boxes" : "Add tick boxes";
+    el("clear-done").hidden = !hasDone(note.text);
   });
   input("visible").addEventListener("change", () => toggleNote(selected));
   syncers.push((note) => (input("visible").checked = note.visible));
@@ -640,7 +671,7 @@ function goTo(target: string) {
   if (target === "settings") return showPage("settings");
   selected = target;
   showPage("notes");
-  el("text").focus();
+  focusText();
 }
 
 function onKey(e: KeyboardEvent) {
@@ -677,6 +708,12 @@ async function start() {
   setScene(localStorage.getItem("scene") ?? "dusk");
 
   el("new").addEventListener("click", () => void addNote());
+  el("new-todo").addEventListener("click", () => void addNote("add_todo"));
+  el("boxes").addEventListener("click", toggleBoxes);
+  el("clear-done").addEventListener("click", () => {
+    const note = current();
+    if (note) edit({ text: removeDone(note.text) }, "");
+  });
   el("blank-new").addEventListener("click", () => void addNote());
   el("duplicate").addEventListener("click", duplicateNote);
   el("delete").addEventListener("click", deleteNote);

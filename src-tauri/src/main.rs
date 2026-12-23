@@ -3,6 +3,7 @@
 #[cfg(not(any(windows, target_os = "macos")))]
 compile_error!("Float Notes only supports Windows and macOS");
 
+mod clicks;
 #[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod settings;
@@ -143,6 +144,26 @@ fn add_note(app: AppHandle) -> Result<String, String> {
     added
 }
 
+/// Returns the new list's id, like `add_note`.
+#[tauri::command]
+fn add_todo(app: AppHandle) -> Result<String, String> {
+    let mut added = Err(String::new());
+    change(&app, |doc| added = doc.add_todo());
+    added
+}
+
+/// Tick or untick an item, for clicks on the desktop.
+#[tauri::command]
+fn set_task(app: AppHandle, id: String, line: usize, done: bool) {
+    change(&app, |doc| doc.set_task(&id, line, done));
+}
+
+/// The overlay's page reports where its to-do items are.
+#[tauri::command]
+fn set_click_areas(areas: Vec<clicks::Area>) {
+    clicks::set_areas(areas);
+}
+
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let auto = app.autolaunch();
@@ -239,6 +260,13 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         None::<&str>,
     )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "new-todo",
+        "New to-do list",
+        true,
+        None::<&str>,
+    )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&CheckMenuItem::with_id(
         app,
@@ -311,6 +339,11 @@ fn on_tray_item(app: &AppHandle, id: &str) {
             change(app, |doc| added = doc.add_note());
             open_settings(app, added.ok());
         }
+        "new-todo" => {
+            let mut added = Err(String::new());
+            change(app, |doc| added = doc.add_todo());
+            open_settings(app, added.ok());
+        }
         "toggle" => toggle_hidden(app),
         "settings" => open_settings(app, Some("settings".into())),
         "quit" => app.exit(0),
@@ -377,6 +410,9 @@ fn main() {
             get_state,
             save_doc,
             add_note,
+            add_todo,
+            set_task,
+            set_click_areas,
             set_autostart,
             close_window
         ])
@@ -411,6 +447,10 @@ fn main() {
                     .resizable(false)
                     .skip_taskbar(true)
                     .focused(false)
+                    // One click ticks a to-do item, and typing carries on
+                    // in whichever app had the keyboard.
+                    .focusable(false)
+                    .accept_first_mouse(true)
                     .visible(false)
                     .disable_drag_drop_handler()
                     .build()?;

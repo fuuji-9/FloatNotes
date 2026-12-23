@@ -13,6 +13,7 @@
     <nav class="rail" aria-label="Notes">
       <p class="wordmark">Float Notes</p>
       <button type="button" class="new" id="new"><span aria-hidden="true">+</span> New note</button>
+      <button type="button" class="new second" id="new-todo"><span aria-hidden="true">+</span> New to-do list</button>
       <ul id="list"></ul>
       <button type="button" class="nav" id="open-settings">Settings</button>
     </nav>
@@ -41,7 +42,11 @@
           </div>
         </div>
         <div class="write">
-          <label for="text">Your note</label>
+          <div class="write-head">
+            <label for="text">Your note</label>
+            <button type="button" class="quiet" id="clear-done">Remove ticked items</button>
+            <button type="button" class="quiet" id="boxes">Add tick boxes</button>
+          </div>
           <textarea id="text" placeholder="Type something you want to keep in sight"></textarea>
           <div class="note-actions">
             <label class="switch"><input type="checkbox" id="visible" role="switch" /> Show on desktop</label>

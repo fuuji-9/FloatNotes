@@ -1,4 +1,5 @@
 import type { Note } from "./config";
+import { fillText } from "./tasks";
 
 export const HORIZONTAL = ["left", "center", "right"] as const;
 export const VERTICAL = ["flex-start", "center", "flex-end"] as const;
@@ -47,7 +48,7 @@ function noteElement(note: Note, text: string): HTMLElement {
   el.dataset.id = note.id;
   el.classList.toggle("empty", !note.text);
   el.classList.toggle("card", note.card);
-  el.textContent = text;
+  fillText(el, text);
   Object.assign(el.style, fontStyle(note), {
     margin: `${note.padding}px`,
     maxWidth: `calc(${note.maxWidth}% - ${note.padding * 2}px)`,
@@ -59,5 +60,6 @@ function noteElement(note: Note, text: string): HTMLElement {
     background: note.card ? rgba(note.cardColor, note.cardOpacity) : "",
     textShadow: `${note.shadowOffsetX}px ${note.shadowOffsetY}px ${note.shadowBlur}px ${rgba(note.shadowColor, note.shadowOpacity)}`,
   });
+  el.style.setProperty("--note-shadow", el.style.textShadow);
   return el;
 }

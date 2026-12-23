@@ -56,6 +56,7 @@ h2 { font-size: 14px; font-weight: 700; }
   font-weight: 600;
 }
 .new:hover { filter: brightness(1.08); }
+.new.second { margin-top: -4px; background: var(--tint); color: var(--text); }
 #list { list-style: none; margin: 0; padding: 2px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 #list li { display: flex; align-items: center; border-radius: var(--radius); flex: none; }
 #list li:hover { background: light-dark(#e8e4ee, #25212c); }
@@ -124,7 +125,9 @@ main { min-width: 0; min-height: 0; }
 .zones i.over { background: rgba(187, 163, 230, 0.45); border-style: solid; }
 
 .write { display: flex; flex-direction: column; gap: 6px; }
-.write > label { font-weight: 700; }
+.write-head { display: flex; align-items: center; gap: 4px; min-height: 34px; }
+.write-head label { font-weight: 700; flex: 1; }
+.screen .task { cursor: pointer; }
 #text {
   width: 100%;
   height: 112px;

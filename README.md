@@ -1,12 +1,16 @@
 # Float Notes
 
 Notes that float on your Windows or Mac desktop: above the wallpaper, behind every
-window, and click-through.
+window, and click-through. To-do items are the exception: click one on the desktop
+to tick it.
 
 Click the tray icon to open the editor. Write a note, pick a look, and drag it to
 where you want it in the preview. Changes save as you make them, and Undo takes
 them back. Right-click the tray icon to add a note, show or hide notes, open
 **Settings** or quit.
+
+**New to-do list** adds a note with tick boxes. Enter starts the next item, and
+**Add tick boxes** turns any note into a list. Typing `[] ` makes a box too.
 
 | Shortcut | What it does |
 | --- | --- |

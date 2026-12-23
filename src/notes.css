@@ -20,3 +20,39 @@
   padding: 0.7em 0.9em;
   border-radius: 0.45em;
 }
+
+/* To-do items */
+.task {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: flex-start;
+  gap: 0.45em;
+  max-width: 100%;
+  text-align: inherit;
+}
+.task > span { min-width: 0; }
+.task > i {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 0.82em;
+  height: 0.82em;
+  /* Centred on the first line, whatever the line height. */
+  margin-top: calc((1lh - 0.82em) / 2);
+  border: max(1px, 0.075em) solid currentColor;
+  border-radius: 0.2em;
+  filter: drop-shadow(var(--note-shadow, 0 0 0 transparent));
+}
+.task[aria-checked="true"] > i::after {
+  content: "";
+  position: absolute;
+  left: 0.21em;
+  top: 0.04em;
+  width: 0.17em;
+  height: 0.36em;
+  border: solid currentColor;
+  border-width: 0 0.1em 0.1em 0;
+  transform: rotate(43deg);
+}
+.task[aria-checked="true"] > i { opacity: 0.7; }
+.task[aria-checked="true"] > span { opacity: 0.55; text-decoration: line-through; text-decoration-thickness: 0.06em; }

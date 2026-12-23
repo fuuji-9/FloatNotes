@@ -12,3 +12,9 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Rust turns the mouse on only while it is over one of these. */
+#overlay-root .task {
+  pointer-events: auto;
+  cursor: pointer;
+}

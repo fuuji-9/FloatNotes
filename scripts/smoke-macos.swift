@@ -61,7 +61,7 @@ let store = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/\(bundleId)/.widget-settings.json")
 if !FileManager.default.fileExists(atPath: store.path) {
     try! FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try! #"{"settings":{"text":"Hello from the Mac"}}"#.write(to: store, atomically: true, encoding: .utf8)
+    try! #"{"doc":{"notes":[{"text":"☐ Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}"#.write(to: store, atomically: true, encoding: .utf8)
 }
 
 run("/usr/bin/open", appPath)
@@ -76,6 +76,37 @@ check(note.bounds == expected, "the note fills the work area: \(note.bounds) vs 
 check(app()!.activationPolicy == .accessory, "no Dock icon")
 check(!app()!.isActive, "the note did not take focus")
 screenshot("note")
+
+// The one to-do item is in the middle of the screen. AppKit says which window a
+// click would go to, leaving out those that ignore the mouse.
+func takesClicks(_ at: CGPoint) -> Bool {
+    let number = NSWindow.windowNumber(at: NSPoint(x: at.x, y: screen.frame.maxY - at.y), belowWindowWithWindowNumber: 0)
+    let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(number)) as? [[String: Any]]
+    return info?.first?[kCGWindowOwnerPID as String] as? Int32 == app()?.processIdentifier
+}
+func mouse(_ type: CGEventType, _ at: CGPoint) {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
+}
+func text() -> String { (try? String(contentsOf: store, encoding: .utf8)) ?? "" }
+
+let item = CGPoint(x: note.bounds.midX, y: note.bounds.midY)
+let empty = CGPoint(x: note.bounds.midX, y: note.bounds.midY + 250)
+if text().contains("☐ Tick me") {
+    mouse(.mouseMoved, empty)
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    check(!takesClicks(empty), "clicks beside the list go to the desktop")
+    mouse(.mouseMoved, item)
+    _ = waitFor("the item to take clicks") { takesClicks(item) ? true : nil }
+    mouse(.leftMouseDown, item)
+    mouse(.leftMouseUp, item)
+    _ = waitFor("the item to be ticked") { text().contains("☑ Tick me") ? true : nil }
+    check(true, "one click on the desktop ticks a to-do item")
+    print("info: active after the click: \(app()!.isActive)")
+    screenshot("ticked")
+    mouse(.mouseMoved, empty)
+    _ = waitFor("the desktop to get its clicks back") { takesClicks(empty) ? nil : true }
+    check(true, "clicks go to the desktop again")
+}
 
 run("/usr/bin/open", appPath)
 _ = waitFor("settings after opening the app again") { windows().first { $0.layer == 0 && $0.bounds.width > 300 } }

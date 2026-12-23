@@ -2,18 +2,23 @@
 //!
 //! The overlay must cover one screen's work area (no menu bar or Dock), sit just
 //! above the wallpaper and its icons, stay put through Mission Control and Show
-//! Desktop, appear on every Space, never take focus and never eat clicks. A
+//! Desktop, appear on every Space, never take focus and only take the clicks that
+//! clicks.rs asks for. A
 //! window level gives us the stacking for free, so all that's left to watch for
 //! is the screens changing.
 
+use crate::clicks::Pointer;
 use block2::RcBlock;
 use objc2::{rc::Retained, MainThreadMarker};
 use objc2_app_kit::{
     NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWindow,
     NSWindowCollectionBehavior, NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
 };
-use objc2_core_foundation::{CFRetained, CFUUID};
-use objc2_core_graphics::{CGWindowLevelForKey, CGWindowLevelKey};
+use objc2_core_foundation::{CFRetained, CGRect, CFUUID};
+use objc2_core_graphics::{
+    CGEvent, CGEventSource, CGEventSourceStateID, CGMouseButton, CGWindowLevelForKey,
+    CGWindowLevelKey,
+};
 use objc2_foundation::{ns_string, NSNotification, NSNumber, NSRect};
 use serde::Serialize;
 use std::{
@@ -27,6 +32,10 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static DISPLAY: Mutex<String> = Mutex::new(String::new());
 /// Last known screens, for callers that aren't on the main thread.
 static MONITORS: Mutex<Vec<MonitorInfo>> = Mutex::new(Vec::new());
+
+/// Where the overlay is, counting down from the top left of the primary screen as
+/// the pointer's position does.
+static BOUNDS: Mutex<Option<CGRect>> = Mutex::new(None);
 
 thread_local! {
     /// Only ever set on the main thread, which owns the window.
@@ -120,6 +129,35 @@ pub fn set_display(display: &str) {
     }
 }
 
+/// Where the pointer is on the overlay. Safe to call from any thread.
+pub fn pointer() -> Option<Pointer> {
+    let r = (*lock(&BOUNDS))?;
+    // An empty event carries the pointer's current position.
+    let event = unsafe { CGEvent::new(None) }?;
+    let at = unsafe { CGEvent::location(Some(&event)) };
+    let down = |button| unsafe {
+        CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, button)
+    };
+    Some(Pointer {
+        x: (at.x - r.origin.x) / r.size.width.max(1.0),
+        y: (at.y - r.origin.y) / r.size.height.max(1.0),
+        pressed: down(CGMouseButton::Left) || down(CGMouseButton::Right),
+    })
+}
+
+/// Take clicks, or let them through. Safe to call from any thread.
+pub fn set_clickable(clickable: bool) {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(move || {
+            OVERLAY.with_borrow(|overlay| {
+                if let Some(ns) = overlay {
+                    ns.setIgnoresMouseEvents(!clickable);
+                }
+            });
+        });
+    }
+}
+
 /// Take over the window and show it. Must be called on the main thread.
 pub fn attach(window: &WebviewWindow, display: &str) -> tauri::Result<()> {
     let _ = APP.set(window.app_handle().clone());
@@ -155,6 +193,12 @@ fn place() {
     let Some(work) = pick(&list, &lock(&DISPLAY)).map(|m| m.work) else {
         return;
     };
+    if let Some(primary) = MainThreadMarker::new().and_then(|m| NSScreen::screens(m).firstObject())
+    {
+        let mut r = work;
+        r.origin.y = primary.frame().size.height - (work.origin.y + work.size.height);
+        *lock(&BOUNDS) = Some(r);
+    }
     OVERLAY.with_borrow(|overlay| {
         if let Some(ns) = overlay {
             if ns.frame() != work {
