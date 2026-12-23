@@ -60,19 +60,21 @@ function Wait-For($what, [scriptblock]$test) {
 
 $store = "$env:APPDATA\com.fuuji9.textwidget\.widget-settings.json"
 New-Item -ItemType Directory -Force (Split-Path $store) | Out-Null
-'{"doc":{"notes":[{"text":"\u2610 Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}' |
+'{"doc":{"notes":[{"text":"\u2610 Tick me","fontSize":90,"textAlign":"left","verticalAlign":"flex-start"}]}}' |
     Set-Content $store -Encoding ascii
 $ticked = [string][char]0x2611 + " Tick me"
 
 (New-Object -ComObject Shell.Application).MinimizeAll()
+# Sharing this console keeps the debug build from opening one over the desktop.
 # A debug build loads its pages from the dev server's address.
 $server = Start-Process node -ArgumentList "node_modules/vite/bin/vite.js", "preview", "--port", "1420" -PassThru -NoNewWindow
 Start-Sleep 3
-$app = Start-Process src-tauri/target/debug/float-notes.exe -PassThru
+$app = Start-Process src-tauri/target/debug/float-notes.exe -PassThru -NoNewWindow
 try {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $x = [int]($area.X + $area.Width / 2)
-    $y = [int]($area.Y + $area.Height / 2)
+    # In the top left corner, clear of any dialog the machine itself is showing.
+    $x = $area.X + 80
+    $y = $area.Y + 80
     $beside = $y + 200
 
     [Mouse]::SetCursorPos($x, $y) | Out-Null

@@ -175,8 +175,7 @@ fn enforced_ex_style(ex: u32, clickable: bool) -> u32 {
     let on = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
     let ignore = WS_EX_LAYERED | WS_EX_TRANSPARENT;
     let ex = (ex | on.0) & !WS_EX_APPWINDOW.0;
-    // Together these let clicks fall through. Both have to go: a layered window
-    // whose opacity was never set gets no clicks either.
+    // Together these let clicks fall through. Tao also sets and clears them as one.
     if clickable {
         ex & !ignore.0
     } else {
