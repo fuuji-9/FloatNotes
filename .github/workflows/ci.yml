@@ -73,9 +73,6 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Look for stray marks (temporary)
-        run: |
-          swift diag/diag.swift
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -85,6 +82,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Look for stray marks (temporary)
+        run: |
+          npx tauri build --debug --bundles app
+          A="src-tauri/target/debug/bundle/macos/Float Notes.app"
+          swift scripts/smoke-macos.swift "$A" || true
+          sleep 3
+          swift scripts/diagnose.swift "$A"
 
   build-macos:
     runs-on: macos-15-intel
