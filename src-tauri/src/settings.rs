@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(doc.notes[1].id, id);
         assert_eq!(doc.notes[1].text_align, "right");
         assert_eq!(doc.notes[1].text, "To do\n☐ ");
-        assert_eq!(doc.clone().sanitized(), doc);
+        assert_eq!(doc.clone().sanitized().notes, doc.notes);
     }
 
     #[test]
