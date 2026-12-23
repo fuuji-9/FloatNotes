@@ -12,6 +12,7 @@ const STORE_FILE: &str = ".widget-settings.json";
 /// "settings" and the theme under "uiTheme"; those are read once and left alone.
 const DOC_KEY: &str = "doc";
 const MAX_NOTES: usize = 50;
+const MAX_LAYOUTS: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -25,6 +26,7 @@ pub struct Note {
     pub line_height: f64,
     pub color: String,
     pub font_weight: String,
+    pub italic: bool,
     pub text_align: String,
     pub vertical_align: String,
     /// How lines sit within the note: "auto" follows `text_align`, which also
@@ -37,6 +39,15 @@ pub struct Note {
     pub card: bool,
     pub card_color: String,
     pub card_opacity: f64,
+    /// Space between the text and the sides of the card, in px.
+    pub card_pad_x: f64,
+    /// The same above and below the text.
+    pub card_pad_y: f64,
+    pub card_radius: f64,
+    pub card_border: f64,
+    pub card_border_color: String,
+    /// Strength of the shadow under the card.
+    pub card_shadow: f64,
     pub shadow_color: String,
     pub shadow_opacity: f64,
     pub shadow_offset_x: f64,
@@ -56,6 +67,7 @@ impl Default for Note {
             line_height: 1.2,
             color: "#ffffff".into(),
             font_weight: "700".into(),
+            italic: false,
             text_align: "left".into(),
             vertical_align: "flex-start".into(),
             line_align: "auto".into(),
@@ -64,6 +76,12 @@ impl Default for Note {
             card: false,
             card_color: "#17141c".into(),
             card_opacity: 0.6,
+            card_pad_x: 28.0,
+            card_pad_y: 24.0,
+            card_radius: 14.0,
+            card_border: 0.0,
+            card_border_color: "#ffffff".into(),
+            card_shadow: 0.0,
             shadow_color: "#000000".into(),
             shadow_opacity: 0.7,
             shadow_offset_x: 3.0,
@@ -73,10 +91,25 @@ impl Default for Note {
     }
 }
 
+/// A named set of notes. One layout is on the desktop at a time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub id: String,
+    pub name: String,
+    pub notes: Vec<Note>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Doc {
+    /// The notes of the current layout. Everything edits these; `sanitized`
+    /// copies them into `layouts`, where the current layout's own list is only
+    /// ever a copy.
     pub notes: Vec<Note>,
+    pub layouts: Vec<Layout>,
+    /// Id of the current layout.
+    pub layout: String,
     /// Hides every note without changing which ones are switched on.
     pub hidden: bool,
     /// "primary", "secondary" (first non-primary), or a device name like `\\.\DISPLAY2`.
@@ -89,6 +122,8 @@ impl Default for Doc {
     fn default() -> Self {
         Self {
             notes: Vec::new(),
+            layouts: Vec::new(),
+            layout: String::new(),
             hidden: false,
             display: "primary".into(),
             theme: "system".into(),
@@ -149,6 +184,11 @@ impl Note {
         clamp(&mut self.padding, 0.0, 1000.0, d.padding);
         clamp(&mut self.max_width, 10.0, 100.0, d.max_width);
         clamp(&mut self.card_opacity, 0.0, 1.0, d.card_opacity);
+        clamp(&mut self.card_pad_x, 0.0, 400.0, d.card_pad_x);
+        clamp(&mut self.card_pad_y, 0.0, 400.0, d.card_pad_y);
+        clamp(&mut self.card_radius, 0.0, 400.0, d.card_radius);
+        clamp(&mut self.card_border, 0.0, 40.0, d.card_border);
+        clamp(&mut self.card_shadow, 0.0, 1.0, d.card_shadow);
         clamp(&mut self.shadow_opacity, 0.0, 1.0, d.shadow_opacity);
         clamp(&mut self.shadow_offset_x, -200.0, 200.0, d.shadow_offset_x);
         clamp(&mut self.shadow_offset_y, -200.0, 200.0, d.shadow_offset_y);
@@ -170,8 +210,20 @@ impl Note {
         );
         hex_color(&mut self.color, &d.color);
         hex_color(&mut self.card_color, &d.card_color);
+        hex_color(&mut self.card_border_color, &d.card_border_color);
         hex_color(&mut self.shadow_color, &d.shadow_color);
         self
+    }
+
+    fn from_saved(saved: &Value) -> Self {
+        let mut note: Note = merge(saved);
+        // Cards used to be sized from the text. Keep those looking the same.
+        if saved.get("cardPadX").is_none() {
+            note.card_pad_x = (note.font_size * 0.9).round();
+            note.card_pad_y = (note.font_size * (0.7 + (note.line_height - 1.0) / 2.0)).round();
+            note.card_radius = (note.font_size * 0.45).round();
+        }
+        note
     }
 
     /// First line with something on it, shortened for menus.
@@ -191,6 +243,41 @@ impl Note {
     }
 }
 
+fn objects(list: &Value) -> impl Iterator<Item = &Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_object())
+}
+
+fn saved_notes(list: &Value) -> Vec<Note> {
+    objects(list).map(Note::from_saved).collect()
+}
+
+fn clean_notes(mut notes: Vec<Note>) -> Vec<Note> {
+    notes.truncate(MAX_NOTES);
+    let mut notes: Vec<_> = notes.into_iter().map(Note::sanitized).collect();
+    unique_ids("note", notes.iter_mut().map(|n| &mut n.id));
+    notes
+}
+
+/// Give every blank or repeated id a new one, leaving the first of each alone.
+fn unique_ids<'a>(kind: &str, ids: impl Iterator<Item = &'a mut String>) {
+    let mut ids: Vec<_> = ids.collect();
+    let mut taken: HashSet<String> = ids.iter().map(|id| id.to_string()).collect();
+    let mut seen = HashSet::new();
+    for id in &mut ids {
+        if id.is_empty() || seen.contains(&**id) {
+            **id = (1..)
+                .map(|n| format!("{kind}-{n}"))
+                .find(|id| !taken.contains(id))
+                .expect("there is always another number");
+            taken.insert(id.to_string());
+        }
+        seen.insert(id.to_string());
+    }
+}
+
 impl Doc {
     /// What someone sees the very first time they run the app.
     pub fn first_run() -> Self {
@@ -202,22 +289,57 @@ impl Doc {
             }],
             ..Doc::default()
         }
+        .sanitized()
     }
 
-    /// Valid values everywhere, and a unique id for each note.
+    /// Valid values everywhere, unique ids, and `layouts` in step with `notes`.
     pub fn sanitized(mut self) -> Self {
         one_of(&mut self.theme, &["system", "light", "dark"], "system");
-        self.notes.truncate(MAX_NOTES);
-        self.notes = self.notes.into_iter().map(Note::sanitized).collect();
-        let mut seen = HashSet::new();
-        for i in 0..self.notes.len() {
-            if self.notes[i].id.is_empty() || !seen.insert(self.notes[i].id.clone()) {
-                let id = self.free_id();
-                seen.insert(id.clone());
-                self.notes[i].id = id;
+        self.notes = clean_notes(self.notes);
+        self.layouts.truncate(MAX_LAYOUTS);
+        if self.layouts.is_empty() {
+            // From before layouts, when there was only the one set of notes.
+            self.layouts.push(Layout {
+                name: "My layout".into(),
+                ..Layout::default()
+            });
+            self.layout = String::new();
+        }
+        let lost = !self.layout.is_empty() && self.layouts.iter().all(|l| l.id != self.layout);
+        if lost {
+            self.notes = clean_notes(self.layouts[0].notes.clone());
+        }
+        let current = self
+            .layouts
+            .iter()
+            .position(|l| l.id == self.layout)
+            .unwrap_or(0);
+        unique_ids("layout", self.layouts.iter_mut().map(|l| &mut l.id));
+        for layout in &mut self.layouts {
+            let name: String = layout.name.trim().chars().take(60).collect();
+            layout.name = if name.is_empty() {
+                "Untitled".into()
+            } else {
+                name
+            };
+            layout.notes = clean_notes(std::mem::take(&mut layout.notes));
+        }
+        self.layout = self.layouts[current].id.clone();
+        self.layouts[current].notes = self.notes.clone();
+        self
+    }
+
+    /// Put another layout on the desktop.
+    pub fn switch_layout(&mut self, id: &str) {
+        for layout in &mut self.layouts {
+            if layout.id == self.layout {
+                layout.notes = self.notes.clone();
             }
         }
-        self
+        if let Some(layout) = self.layouts.iter().find(|l| l.id == id) {
+            self.notes = layout.notes.clone();
+            self.layout = id.into();
+        }
     }
 
     fn free_id(&self) -> String {
@@ -264,23 +386,30 @@ impl Doc {
     pub fn from_saved(saved: &Value) -> Self {
         // Notes are merged one by one so that one bad note can't lose the rest.
         let mut rest = saved.clone();
-        let notes = rest
-            .as_object_mut()
-            .and_then(|map| map.remove("notes"))
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default();
-        let mut doc: Doc = merge(&rest);
-        doc.notes = notes
-            .iter()
-            .filter(|n| n.is_object())
-            .map(merge::<Note>)
+        let mut take = |key: &str| {
+            rest.as_object_mut()
+                .and_then(|map| map.remove(key))
+                .unwrap_or(Value::Null)
+        };
+        let notes = saved_notes(&take("notes"));
+        let layouts = objects(&take("layouts"))
+            .map(|saved| Layout {
+                notes: saved_notes(&saved["notes"]),
+                id: saved["id"].as_str().unwrap_or_default().into(),
+                name: saved["name"].as_str().unwrap_or_default().into(),
+            })
             .collect();
-        doc.sanitized()
+        Doc {
+            notes,
+            layouts,
+            ..merge(&rest)
+        }
+        .sanitized()
     }
 
     /// Carry over the single note and theme saved by version 1.0.
     pub fn from_v1(settings: &Value, theme: &Value) -> Self {
-        let mut note: Note = merge(settings);
+        let mut note = Note::from_saved(settings);
         note.id = "note-1".into();
         // 1.0 used the fonts' own line height, which is about this.
         note.line_height = 1.33;
@@ -347,7 +476,7 @@ mod tests {
 
     #[test]
     fn survives_garbage() {
-        assert_eq!(Doc::from_saved(&json!([1, 2])), Doc::default());
+        assert!(Doc::from_saved(&json!([1, 2])).notes.is_empty());
         let doc = Doc::from_saved(&json!({ "notes": [3, { "text": "ok" }], "theme": "pink" }));
         assert_eq!(doc.notes.len(), 1);
         assert_eq!(doc.notes[0].text, "ok");
@@ -381,6 +510,55 @@ mod tests {
         let ids: HashSet<_> = doc.notes.iter().map(|n| &n.id).collect();
         assert_eq!(ids.len(), 3);
         assert_eq!(doc.notes[0].id, "a");
+    }
+
+    #[test]
+    fn notes_from_before_layouts_become_one() {
+        let doc = Doc::from_saved(&json!({
+            "notes": [{ "id": "note-1", "text": "hi", "card": true, "fontSize": 20, "lineHeight": 1.2 }]
+        }));
+        assert_eq!(doc.layouts.len(), 1);
+        assert_eq!(doc.layouts[0].id, doc.layout);
+        assert_eq!(doc.layouts[0].notes, doc.notes);
+        // The card keeps its size, now that line height no longer adds to it.
+        assert_eq!(
+            (doc.notes[0].card_pad_x, doc.notes[0].card_pad_y),
+            (18.0, 16.0)
+        );
+        assert_eq!(Doc::from_saved(&json!(doc)), doc);
+    }
+
+    #[test]
+    fn switching_layouts_keeps_both() {
+        let mut doc = Doc::from_saved(&json!({
+            "layout": "a",
+            "notes": [{ "text": "edited" }],
+            "layouts": [
+                { "id": "a", "name": "A", "notes": [{ "text": "stale" }] },
+                { "id": "b", "name": " ", "notes": [{ "text": "other" }] }
+            ]
+        }));
+        assert_eq!(doc.notes[0].text, "edited");
+        assert_eq!(doc.layouts[1].name, "Untitled");
+        doc.switch_layout("b");
+        assert_eq!(doc.notes[0].text, "other");
+        doc.notes[0].text = "changed".into();
+        doc.switch_layout("a");
+        doc.switch_layout("nowhere");
+        let doc = doc.sanitized();
+        assert_eq!(doc.notes[0].text, "edited");
+        assert_eq!(doc.layouts[1].notes[0].text, "changed");
+    }
+
+    #[test]
+    fn a_missing_current_layout_falls_back_to_the_first() {
+        let doc = Doc::from_saved(&json!({
+            "layout": "gone",
+            "layouts": [{ "id": "a", "notes": [{ "text": "safe" }] }, { "id": "a" }]
+        }));
+        assert_eq!(doc.layout, "a");
+        assert_eq!(doc.notes[0].text, "safe");
+        assert_ne!(doc.layouts[1].id, "a");
     }
 
     #[test]

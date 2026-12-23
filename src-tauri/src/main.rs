@@ -3,6 +3,7 @@
 #[cfg(not(any(windows, target_os = "macos")))]
 compile_error!("Float Notes only supports Windows and macOS");
 
+mod fonts;
 #[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod settings;
@@ -11,7 +12,7 @@ use serde::Serialize;
 use settings::Doc;
 use std::sync::{Mutex, MutexGuard};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -144,6 +145,11 @@ fn add_note(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn list_fonts() -> Vec<fonts::Family> {
+    fonts::installed()
+}
+
+#[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let auto = app.autolaunch();
     let result = if enabled {
@@ -248,6 +254,21 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
         !doc.hidden,
         hint(SHORTCUT_TOGGLE),
     )?)?;
+    if doc.layouts.len() > 1 {
+        let layouts = Submenu::new(app, "Layout", true)?;
+        for layout in &doc.layouts {
+            layouts.append(&CheckMenuItem::with_id(
+                app,
+                format!("layout:{}", layout.id),
+                layout.name.replace('&', "&&"),
+                true,
+                layout.id == doc.layout,
+                None::<&str>,
+            )?)?;
+        }
+        menu.append(&layouts)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
     // One note doesn't need a list: "Show on desktop" does the same job.
     if doc.notes.len() > 1 {
         for note in doc.notes.iter().take(TRAY_NOTES) {
@@ -290,7 +311,11 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
             .iter()
             .map(|n| (&n.id, n.title(), n.visible))
             .collect();
-        let key = format!("{:?}{:?}{:?}", s.doc.hidden, s.doc.shortcuts, notes);
+        let layouts: Vec<_> = s.doc.layouts.iter().map(|l| (&l.id, &l.name)).collect();
+        let key = format!(
+            "{:?}{:?}{:?}{:?}{:?}",
+            s.doc.hidden, s.doc.shortcuts, s.doc.layout, layouts, notes
+        );
         if key == s.tray_key {
             return Ok(());
         }
@@ -315,7 +340,14 @@ fn on_tray_item(app: &AppHandle, id: &str) {
         "settings" => open_settings(app, Some("settings".into())),
         "quit" => app.exit(0),
         _ => {
-            if let Some(id) = id.strip_prefix("note:") {
+            if let Some(id) = id.strip_prefix("layout:") {
+                // Clicking the current one unticks it, so always redraw the menu.
+                lock(&app.state::<Shared>()).tray_key.clear();
+                change(app, |doc| {
+                    doc.switch_layout(id);
+                    doc.hidden = false;
+                });
+            } else if let Some(id) = id.strip_prefix("note:") {
                 change(app, |doc| {
                     if let Some(note) = doc.notes.iter_mut().find(|n| n.id == id) {
                         note.visible = !note.visible;
@@ -377,6 +409,7 @@ fn main() {
             get_state,
             save_doc,
             add_note,
+            list_fonts,
             set_autostart,
             close_window
         ])

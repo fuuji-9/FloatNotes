@@ -9,11 +9,11 @@ export function rgba(hex: string, alpha: number): string {
 }
 
 /** The parts of a style that say what the letters look like, at any size. */
-export function fontStyle(note: Pick<Note, "fontFamily" | "fontWeight">): Partial<CSSStyleDeclaration> {
+export function fontStyle(note: Pick<Note, "fontFamily" | "fontWeight" | "italic">): Partial<CSSStyleDeclaration> {
   return {
-    fontFamily: note.fontFamily === "system-ui" ? "system-ui" : `"${note.fontFamily}", system-ui`,
+    fontFamily: note.fontFamily === "system-ui" ? "system-ui" : `${JSON.stringify(note.fontFamily)}, system-ui`,
     fontWeight: note.fontWeight,
-    fontStyle: /italic/i.test(note.fontFamily) ? "italic" : "normal",
+    fontStyle: note.italic || note.fontFamily === "Instrument Serif Italic" ? "italic" : "normal",
   };
 }
 
@@ -41,12 +41,22 @@ export function renderNotes(root: HTMLElement, notes: Note[], placeholder?: stri
   }
 }
 
+function cardStyle(note: Note): Partial<CSSStyleDeclaration> {
+  return {
+    background: rgba(note.cardColor, note.cardOpacity),
+    padding: `${note.cardPadY}px ${note.cardPadX}px`,
+    borderRadius: `${note.cardRadius}px`,
+    border: note.cardBorder ? `${note.cardBorder}px solid ${note.cardBorderColor}` : "",
+    boxShadow: note.cardShadow ? `0 8px 28px ${rgba("#000000", note.cardShadow)}` : "",
+  };
+}
+
 function noteElement(note: Note, text: string): HTMLElement {
   const el = document.createElement("div");
   el.className = "text-widget";
   el.dataset.id = note.id;
   el.classList.toggle("empty", !note.text);
-  el.classList.toggle("card", note.card);
+  el.style.setProperty("--trim", `${(1 - note.lineHeight) / 2}em`);
   el.textContent = text;
   Object.assign(el.style, fontStyle(note), {
     margin: `${note.padding}px`,
@@ -56,7 +66,7 @@ function noteElement(note: Note, text: string): HTMLElement {
     letterSpacing: `${note.letterSpacing}px`,
     color: note.color,
     textAlign: note.lineAlign === "auto" ? note.textAlign : note.lineAlign,
-    background: note.card ? rgba(note.cardColor, note.cardOpacity) : "",
+    ...(note.card ? cardStyle(note) : {}),
     textShadow: `${note.shadowOffsetX}px ${note.shadowOffsetY}px ${note.shadowBlur}px ${rgba(note.shadowColor, note.shadowOpacity)}`,
   });
   return el;
