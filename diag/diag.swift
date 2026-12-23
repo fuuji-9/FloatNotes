@@ -15,6 +15,18 @@ window.__TAURI_INTERNALS__={transformCallback(f){cb[++id]=f;return id},async inv
  if(c==='plugin:event|listen'){(ls[a.event]??=[]).push(a.handler);return 1}
  if(c==='get_state')return {doc:doc(false)}}};})();
 """
+final class Files: NSObject, WKURLSchemeHandler {
+    func webView(_ w: WKWebView, start t: WKURLSchemeTask) {
+        let u = t.request.url!
+        let path = "diag/\(u.host!)\(u.path)"
+        let type = path.hasSuffix(".js") ? "text/javascript" : path.hasSuffix(".css") ? "text/css" : "text/html"
+        let data = FileManager.default.contents(atPath: path)
+        t.didReceive(HTTPURLResponse(url: u, statusCode: data == nil ? 404 : 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": type, "Access-Control-Allow-Origin": "*"])!)
+        t.didReceive(data ?? Data()); t.didFinish()
+    }
+    func webView(_ w: WKWebView, stop t: WKURLSchemeTask) {}
+}
+let files = Files()
 let screen = NSScreen.screens[0]
 for v in ["a", "b"] {
     let w = NSWindow(contentRect: screen.visibleFrame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -22,12 +34,15 @@ for v in ["a", "b"] {
     w.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
     let c = WKWebViewConfiguration()
     c.userContentController.addUserScript(WKUserScript(source: mock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    c.setURLSchemeHandler(files, forURLScheme: "app")
     let web = WKWebView(frame: NSRect(origin: .zero, size: screen.visibleFrame.size), configuration: c)
     web.setValue(false, forKey: "drawsBackground")
     w.contentView = web
     w.orderFrontRegardless()
-    web.load(URLRequest(url: URL(string: "http://127.0.0.1:81\(v == "a" ? "01" : "02")/index.html")!))
+    web.load(URLRequest(url: URL(string: "app://\(v)/index.html")!))
     wait(6)
+    web.evaluateJavaScript("document.querySelectorAll('.task').length") { r, e in print("tasks \(v) \(r ?? "-") \(e.map { "\($0)" } ?? "")") }
+    wait(0.3)
     for i in 0..<6 {
         if i > 0 { web.evaluateJavaScript("toggle(\(i % 2 == 1))") { _, e in if let e { print("js \(e)") } }; wait(1.2) }
         let m = CGPoint(x: screen.visibleFrame.midX, y: screen.frame.maxY - screen.visibleFrame.midY)
