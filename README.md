@@ -12,6 +12,11 @@ them back. Right-click the tray icon to add a note, show or hide notes, open
 **New to-do list** adds a note with tick boxes. Enter starts the next item, and
 **Add tick boxes** turns any note into a list. Typing `[] ` makes a box too.
 
+A layout is a complete set of notes with its own text, styles and positions. Keep
+as many as you like, switch between them in the editor or the tray menu, and start
+new ones from the built-in layouts. The font picker offers the fonts that come
+with the app and every font installed on the computer.
+
 | Shortcut | What it does |
 | --- | --- |
 | Ctrl+Alt+N | Open Float Notes from any app |
@@ -70,6 +75,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 | `index.html`, `src/main.ts` | The overlay |
 | `settings.html`, `src/settings.ts` | The editor and settings window |
 | `src/render.ts`, `src/notes.css` | How notes are drawn, shared by the overlay and the preview |
+| `src/layouts.ts` | The built-in layouts |
+| `src-tauri/src/fonts.rs` | Lists the installed fonts (Win32, AppKit) |
 | `src/config.ts` | Types, fonts, looks and colours |
 | `public/fonts` | Fonts shipped in the app (`fonts/` holds the full originals) |
 

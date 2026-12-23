@@ -12,9 +12,11 @@
   <body>
     <nav class="rail" aria-label="Notes">
       <p class="wordmark">Float Notes</p>
+      <label class="switcher">Layout<select id="layout-switch"></select></label>
       <button type="button" class="new" id="new"><span aria-hidden="true">+</span> New note</button>
       <button type="button" class="new second" id="new-todo"><span aria-hidden="true">+</span> New to-do list</button>
       <ul id="list"></ul>
+      <button type="button" class="nav" id="open-layouts">Layouts</button>
       <button type="button" class="nav" id="open-settings">Settings</button>
     </nav>
 
@@ -70,20 +72,22 @@
         </section>
         <section>
           <h2>Text</h2>
-          <div class="fonts" id="fonts" role="group" aria-label="Font"></div>
+          <details class="font-picker" id="font-picker">
+            <summary><span class="visually-hidden">Font: </span><span id="font-name"></span></summary>
+            <input type="search" id="font-search" placeholder="Search fonts" aria-label="Search fonts" />
+            <div class="fonts" id="fonts"></div>
+          </details>
           <div id="size-slider"></div>
           <div class="field">
             <label for="fontWeight">Weight</label>
-            <select id="fontWeight"></select>
+            <span class="pair">
+              <button type="button" class="toggle" id="italic">Italic</button>
+              <select id="fontWeight"></select>
+            </span>
           </div>
-          <div class="field">
-            <label for="lineAlign">Line up text</label>
-            <select id="lineAlign">
-              <option value="auto">To match position</option>
-              <option value="left">Left</option>
-              <option value="center">Center</option>
-              <option value="right">Right</option>
-            </select>
+          <div class="field" id="lineAlign-row">
+            <span>Align lines</span>
+            <div class="segmented" id="lineAlign" role="group" aria-label="Align lines"></div>
           </div>
           <div class="swatches" id="color" role="group" aria-label="Text colour"></div>
           <details>
@@ -97,6 +101,12 @@
           <div id="card-options">
             <div class="swatches" id="cardColor" role="group" aria-label="Card colour"></div>
             <div class="sliders" id="card-sliders"></div>
+            <details>
+              <summary>Fine-tune</summary>
+              <div class="sliders" id="card-more"></div>
+              <p class="swatch-label">Border colour</p>
+              <div class="swatches" id="cardBorderColor" role="group" aria-label="Border colour"></div>
+            </details>
           </div>
         </section>
         <section>
@@ -115,6 +125,22 @@
         <span>A note stays on your desktop, behind your windows, where you'll keep seeing it.</span>
         <button type="button" class="new" id="blank-new">Write a note</button>
       </section>
+    </main>
+
+    <main id="page-layouts" hidden>
+      <div class="settings wide">
+        <h1>Layouts</h1>
+        <section>
+          <h2>Your layouts</h2>
+          <p class="setting-note">Each layout has its own notes, and every change is saved to it as you go. Pick one to put it on your desktop.</p>
+          <ul class="cards" id="layouts"></ul>
+        </section>
+        <section>
+          <h2>Start a new one</h2>
+          <p class="setting-note">These make a copy that's yours to change.</p>
+          <ul class="cards" id="templates"></ul>
+        </section>
+      </div>
     </main>
 
     <main id="page-settings" hidden>

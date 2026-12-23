@@ -9,11 +9,15 @@ import {
   SPOT_NAMES,
   WEIGHT_NAMES,
   type AppState,
+  type Look,
   type Doc,
+  type Family,
+  type Layout,
   type Monitor,
   type Note,
   type ThemeMode,
 } from "./config";
+import { templateNames, templateNotes } from "./layouts";
 import { fontStyle, HORIZONTAL, renderNotes, rgba, VERTICAL } from "./render";
 import { addBoxes, hasDone, hasTasks, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, withoutBox } from "./tasks";
 
@@ -24,6 +28,7 @@ let doc: Doc;
 let app: AppState;
 /** Id of the note being edited. */
 let selected = "";
+let page: "notes" | "layouts" | "settings" = "notes";
 let screen = { width: 1920, height: 1040 };
 /** Controls register here to be brought in line with the current note. */
 const syncers: ((note: Note) => void)[] = [];
@@ -34,12 +39,22 @@ const isMac = () => app.platform === "macos";
 // ---------------------------------------------------------------------------
 // Saving and history
 
-type Moment = { notes: Note[]; selected: string };
+type Moment = Pick<Doc, "notes" | "layouts" | "layout"> & { selected: string };
 let past: Moment[] = [];
 let future: Moment[] = [];
 let lastEdit = { key: "", at: 0 };
 
-const moment = (): Moment => ({ notes: structuredClone(doc.notes), selected });
+/** The current layout's own list is a copy; bring it up to date. */
+function fileNotes() {
+  const layout = doc.layouts.find((l) => l.id === doc.layout);
+  if (layout) layout.notes = doc.notes;
+}
+
+function moment(): Moment {
+  fileNotes();
+  const { notes, layouts, layout } = doc;
+  return structuredClone({ notes, layouts, layout, selected });
+}
 
 /** Call before changing notes. Quick edits to one thing count as one step. */
 function remember(key = "") {
@@ -56,12 +71,12 @@ function travel(from: Moment[], to: Moment[]) {
   const target = from.pop();
   if (!target) return;
   to.push(moment());
-  doc.notes = target.notes;
-  selected = target.selected;
+  ({ selected } = target);
+  Object.assign(doc, { notes: target.notes, layouts: target.layouts, layout: target.layout });
   lastEdit = { key: "", at: 0 };
   hideToast();
   void save();
-  showPage("notes");
+  showPage(page === "layouts" ? "layouts" : "notes");
 }
 const undo = () => travel(past, future);
 const redo = () => travel(future, past);
@@ -72,6 +87,7 @@ function showError(message: string, err?: unknown) {
 }
 
 async function save() {
+  fileNotes();
   try {
     await invoke("save_doc", { doc });
     showError("");
@@ -186,6 +202,164 @@ function setHidden(hidden: boolean) {
   sync();
 }
 
+// ---------------------------------------------------------------------------
+// Layouts
+
+function openLayout(id: string) {
+  fileNotes();
+  const layout = doc.layouts.find((l) => l.id === id);
+  if (!layout) return;
+  if (id !== doc.layout) {
+    doc.layout = id;
+    doc.notes = structuredClone(layout.notes);
+    selected = doc.notes[0]?.id ?? "";
+  }
+  void save();
+}
+
+function addLayout(wanted: string, notes: Note[]) {
+  if (doc.layouts.length >= 50) return showError("You can have up to 50 layouts.");
+  remember();
+  const unused = (make: (n: number) => string, used: string[]) => {
+    let n = 1;
+    while (used.includes(make(n))) n++;
+    return make(n);
+  };
+  const id = unused((n) => `layout-${n}`, doc.layouts.map((l) => l.id));
+  const name = unused((n) => (n === 1 ? wanted : `${wanted} ${n}`), doc.layouts.map((l) => l.name));
+  doc.layouts.push({ id, name, notes: structuredClone(notes) });
+  openLayout(id);
+}
+
+function deleteLayout(layout: Layout) {
+  remember();
+  const at = doc.layouts.indexOf(layout);
+  if (layout.id === doc.layout) openLayout((doc.layouts[at + 1] ?? doc.layouts[at - 1]).id);
+  doc.layouts = doc.layouts.filter((l) => l !== layout);
+  void save();
+  sync();
+  toast(`${layout.name} deleted`);
+}
+
+const THUMB_WIDTH = 232;
+
+function isDark(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16);
+  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 110;
+}
+
+/** A small picture of a set of notes, as a button. */
+function thumbnail(notes: Note[]): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "thumb";
+  // Dark writing straight on the wallpaper suggests the wallpaper is light.
+  b.dataset.scene = notes.some((n) => n.visible && !n.card && isDark(n.color)) ? "day" : "dusk";
+  const scale = THUMB_WIDTH / screen.width;
+  b.style.height = `${screen.height * scale}px`;
+  const inside = document.createElement("div");
+  inside.className = "screen";
+  inside.setAttribute("aria-hidden", "true");
+  Object.assign(inside.style, { width: `${screen.width}px`, height: `${screen.height}px`, transform: `scale(${scale})` });
+  renderNotes(inside, notes.filter((n) => n.visible));
+  b.append(inside);
+  return b;
+}
+
+function quietButton(text: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "quiet";
+  b.textContent = text;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function layoutCard(layout: Layout): HTMLElement {
+  const li = document.createElement("li");
+  const isCurrent = layout.id === doc.layout;
+  const thumb = thumbnail(layout.notes);
+  if (isCurrent) thumb.setAttribute("aria-current", "true");
+  thumb.addEventListener("click", () => {
+    openLayout(layout.id);
+    showPage("notes");
+  });
+
+  const name = document.createElement("input");
+  name.className = "name";
+  name.value = layout.name;
+  name.maxLength = 60;
+  name.setAttribute("aria-label", "Layout name");
+  name.addEventListener("change", () => {
+    remember();
+    name.value = layout.name = name.value.trim() || layout.name;
+    void save();
+    // Redrawing the cards here would swallow the click that ended the edit.
+    drawSwitcher();
+    label();
+  });
+  name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
+
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+  const status = document.createElement("span");
+  status.textContent = isCurrent ? "In use" : "";
+  const copy = quietButton("Duplicate", () => {
+    addLayout(`${layout.name} copy`, layout.notes);
+    sync();
+  });
+  const remove = quietButton("Delete", () => deleteLayout(layout));
+  remove.classList.add("danger");
+  remove.disabled = doc.layouts.length < 2;
+  actions.append(status, copy, remove);
+  const label = () => {
+    thumb.setAttribute("aria-label", `Use ${layout.name}`);
+    copy.setAttribute("aria-label", `Duplicate ${layout.name}`);
+    remove.setAttribute("aria-label", `Delete ${layout.name}`);
+  };
+  label();
+  li.append(thumb, name, actions);
+  return li;
+}
+
+function templateCard(name: string, notes: Note[]): HTMLElement {
+  const li = document.createElement("li");
+  const thumb = thumbnail(notes);
+  if (!notes.length) {
+    thumb.classList.add("blank-thumb");
+    delete thumb.dataset.scene;
+    thumb.textContent = "+";
+  }
+  thumb.setAttribute("aria-label", `New layout: ${name}`);
+  thumb.addEventListener("click", () => {
+    addLayout(notes.length ? name : "New layout", notes);
+    showPage("notes");
+  });
+  const label = document.createElement("span");
+  label.className = "name";
+  label.textContent = name;
+  li.append(thumb, label);
+  return li;
+}
+
+function syncLayoutsPage() {
+  fileNotes();
+  el("layouts").replaceChildren(...doc.layouts.map(layoutCard));
+  el("templates").replaceChildren(
+    templateCard("Blank", []),
+    ...templateNames.map((name) => templateCard(name, templateNotes(name, screen.width))),
+  );
+}
+
+function drawSwitcher() {
+  const select = el<HTMLSelectElement>("layout-switch");
+  select.replaceChildren(...doc.layouts.map((l) => new Option(l.name, l.id)), new Option("New layout…", ""));
+  select.value = doc.layout;
+}
+
+// ---------------------------------------------------------------------------
+// The list of notes
+
 const EYE = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10c2-3.700 4.700-5.500 8-5.500s6 1.800 8 5.500c-2 3.700-4.700 5.500-8 5.500S4 13.700 2 10z"/><circle cx="10" cy="10" r="2.400"/></svg>`;
 const EYE_OFF = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 8.500c2 2.700 4.500 4 7.500 4s5.500-1.300 7.500-4M10 12.500v3M5.600 11.500l-1.600 2.400M14.400 11.500l1.600 2.400"/></svg>`;
 
@@ -198,7 +372,7 @@ function drawList() {
   list.replaceChildren(
     ...doc.notes.map((note) => {
       const li = document.createElement("li");
-      const isCurrent = note.id === selected && !el("page-notes").hidden;
+      const isCurrent = note.id === selected && page === "notes";
       li.classList.toggle("current", isCurrent);
       li.classList.toggle("off", !note.visible);
 
@@ -244,7 +418,14 @@ function drawPreview() {
   }
   const box = root.querySelector<HTMLElement>(".text-widget.current");
   const tooBig = !!box && (box.offsetHeight > screen.height || box.scrollWidth > screen.width);
-  const off = current()?.visible === false;
+  // Aligning lines only does something once there are two.
+  const note = current();
+  if (box && note) {
+    const style = getComputedStyle(box);
+    const text = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    el("lineAlign-row").hidden = (text / note.fontSize + note.lineHeight - 1) / note.lineHeight < 1.5;
+  }
+  const off = note?.visible === false;
   el("preview-hint").textContent = tooBig
     ? "This note is bigger than your screen"
     : off
@@ -382,7 +563,7 @@ function slider(parent: string, key: NumberKey, o: SliderOptions) {
 }
 
 /** A row of colours, ending in a picker for any other. */
-function swatches(key: "color" | "cardColor" | "shadowColor", toPatch = (value: string): Partial<Note> => ({ [key]: value })) {
+function swatches(key: "color" | "cardColor" | "cardBorderColor" | "shadowColor", toPatch = (value: string): Partial<Note> => ({ [key]: value })) {
   const row = el(key);
   const buttons = Object.entries(COLORS).map(([name, value]) => {
     const b = document.createElement("button");
@@ -431,18 +612,108 @@ function choices<T>(parent: string, items: [string, T][], isOn: (note: Note, ite
 const matches = (note: Note, patch: Partial<Note>) =>
   Object.entries(patch).every(([key, value]) => note[key as keyof Note] === value);
 
+let installed: Family[] = [];
+const weightsOf = (family: string) => FONTS[family] ?? installed.find((f) => f.name === family)?.weights ?? [400, 700];
+const fontName = (family: string) => (family === "system-ui" ? "System" : family);
+
+function setFont(fontFamily: string) {
+  edit({ fontFamily, fontWeight: closestWeight(weightsOf(fontFamily), current()?.fontWeight ?? "400") });
+}
+
+/** Computers can have hundreds of fonts, so each loads as it scrolls into view. */
+const fontLoader = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    const b = target as HTMLElement;
+    Object.assign(b.style, fontStyle({ fontFamily: b.dataset.family!, fontWeight: "400", italic: false }));
+    fontLoader.unobserve(b);
+  }
+});
+
+function drawFonts() {
+  const wanted = input("font-search").value.trim().toLowerCase();
+  const list = el("fonts");
+  fontLoader.disconnect();
+  list.replaceChildren();
+  const group = (label: string, families: string[]) => {
+    const found = families.filter((f) => fontName(f).toLowerCase().includes(wanted));
+    if (!found.length) return;
+    const heading = document.createElement("p");
+    heading.textContent = label;
+    list.append(heading);
+    for (const family of found) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.family = family;
+      b.textContent = b.title = fontName(family);
+      b.addEventListener("click", () => setFont(family));
+      list.append(b);
+      fontLoader.observe(b);
+    }
+  };
+  group("Included", Object.keys(FONTS));
+  group("On this computer", installed.map((f) => f.name).filter((name) => !(name in FONTS)));
+  if (!list.children.length) {
+    const none = document.createElement("p");
+    none.textContent = "No fonts match";
+    list.append(none);
+  }
+  markFont();
+}
+
+function markFont() {
+  const family = current()?.fontFamily;
+  for (const b of el("fonts").querySelectorAll("button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.family === family));
+  }
+}
+
+function setUpFonts() {
+  const picker = el<HTMLDetailsElement>("font-picker");
+  picker.addEventListener("toggle", () => {
+    if (!picker.open) return;
+    input("font-search").value = "";
+    drawFonts();
+    const list = el("fonts");
+    const chosen = list.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (chosen) list.scrollTop = chosen.offsetTop - list.offsetTop - 80;
+    input("font-search").focus({ preventScroll: true });
+  });
+  input("font-search").addEventListener("input", drawFonts);
+  syncers.push((note) => {
+    const name = el("font-name");
+    name.textContent = fontName(note.fontFamily);
+    Object.assign(name.style, fontStyle({ fontFamily: note.fontFamily, fontWeight: "400", italic: false }));
+    if (picker.open) markFont();
+  });
+  // The list can take a moment, and nothing needs it before the first drawing.
+  invoke<Family[]>("list_fonts")
+    .then((families) => {
+      installed = families;
+      if (picker.open) drawFonts();
+      sync();
+    })
+    .catch((err) => console.error("could not list fonts", err));
+}
+
+const LINES = (from: [number, number, number]) =>
+  `<svg viewBox="0 0 18 16" aria-hidden="true">${from.map((x, i) => `<path d="M${x} ${3 + i * 5}h${[14, 8, 11][i]}"/>`).join("")}</svg>`;
+const ALIGN_ICONS = { left: LINES([2, 2, 2]), center: LINES([2, 5, 3.5]), right: LINES([2, 8, 5]) };
+
 function buildControls() {
-  choices("looks", Object.entries(LOOKS), matches, (look) => edit({ ...look }), (b, name, look) => {
+  choices<Look>("looks", Object.entries(LOOKS), matches, (look) => edit({ ...look }), (b, name, look) => {
     const sample = document.createElement("span");
     sample.className = "sample";
-    sample.dataset.scene = "dusk";
     const letters = document.createElement("b");
     letters.textContent = "Aa";
     letters.classList.toggle("card", look.card);
+    sample.dataset.scene = name === "Ink" || name === "Paper" ? "day" : "dusk";
     Object.assign(letters.style, fontStyle(look), {
       fontSize: look.card ? "17px" : "27px",
       color: look.color,
       background: look.card ? rgba(look.cardColor, look.cardOpacity) : "",
+      borderRadius: `${look.cardRadius / 3}px`,
+      border: look.cardBorder ? `1px solid ${look.cardBorderColor}` : "",
       textShadow: `0 1px ${look.shadowBlur / 3}px ${rgba(look.shadowColor, look.shadowOpacity)}`,
     });
     sample.append(letters);
@@ -466,28 +737,29 @@ function buildControls() {
   slider("position-sliders", "padding", { label: "Edge gap", range: [0, 300], limits: [0, 1000] });
   slider("position-sliders", "maxWidth", { label: "Widest", range: [10, 100], unit: "%" });
 
-  choices(
-    "fonts",
-    Object.keys(FONTS).map((f) => [f === "system-ui" ? "System" : f.replace("Instrument Serif Italic", "Instrument Italic"), f]),
-    (note, family) => note.fontFamily === family,
-    (fontFamily) => edit({ fontFamily, fontWeight: closestWeight(fontFamily, current()?.fontWeight ?? "400") }),
-    (b, name, family) => {
-      b.textContent = b.title = name;
-      Object.assign(b.style, fontStyle({ fontFamily: family, fontWeight: "400" }));
-    },
-  );
+  setUpFonts();
   slider("size-slider", "fontSize", { label: "Size", range: [12, 240], limits: [8, 1000] });
   const weight = el<HTMLSelectElement>("fontWeight");
   weight.addEventListener("change", () => edit({ fontWeight: weight.value }));
   syncers.push((note) => {
-    const weights = FONTS[note.fontFamily] ?? [400, 700];
+    const weights = weightsOf(note.fontFamily);
     weight.replaceChildren(...weights.map((w) => new Option(WEIGHT_NAMES[w], String(w))));
-    weight.value = closestWeight(note.fontFamily, note.fontWeight);
+    weight.value = closestWeight(weights, note.fontWeight);
     weight.disabled = weights.length < 2;
   });
-  const lines = el<HTMLSelectElement>("lineAlign");
-  lines.addEventListener("change", () => edit({ lineAlign: lines.value as Note["lineAlign"] }));
-  syncers.push((note) => (lines.value = note.lineAlign));
+  el("italic").addEventListener("click", () => edit({ italic: !current()?.italic }));
+  syncers.push((note) => el("italic").setAttribute("aria-pressed", String(note.italic)));
+  choices(
+    "lineAlign",
+    HORIZONTAL.map((h) => [h, h]),
+    (note, h) => (note.lineAlign === "auto" ? note.textAlign : note.lineAlign) === h,
+    (lineAlign) => edit({ lineAlign }),
+    (b, name, h) => {
+      b.innerHTML = ALIGN_ICONS[h];
+      b.title = `Align ${name}`;
+      b.setAttribute("aria-label", b.title);
+    },
+  );
   swatches("color", (color) => {
     const note = current()!;
     // A glow is the colour of the text, so it follows along.
@@ -503,6 +775,12 @@ function buildControls() {
   });
   swatches("cardColor");
   slider("card-sliders", "cardOpacity", { label: "Opacity", range: [0, 100], times: 100, unit: "%" });
+  slider("card-sliders", "cardRadius", { label: "Round corners", range: [0, 100], limits: [0, 400] });
+  slider("card-sliders", "cardPadX", { label: "Space at the sides", range: [0, 150], limits: [0, 400] });
+  slider("card-sliders", "cardPadY", { label: "Space above and below", range: [0, 150], limits: [0, 400] });
+  slider("card-more", "cardShadow", { label: "Shadow", range: [0, 100], times: 100, unit: "%" });
+  slider("card-more", "cardBorder", { label: "Border", range: [0, 20], limits: [0, 40] });
+  swatches("cardBorderColor", (cardBorderColor) => ({ cardBorderColor, cardBorder: current()?.cardBorder || 2 }));
 
   choices("shadows", Object.entries(SHADOWS), (note, shadow) => matches(note, shadow(note)), (shadow) => {
     const note = current();
@@ -650,20 +928,25 @@ function sync() {
   el("work").hidden = el("inspector").hidden = !note;
   el("blank").hidden = !!note;
   drawList();
+  drawSwitcher();
   if (note) {
     for (const update of syncers) update(note);
     drawPreview();
   }
   el<HTMLButtonElement>("undo").disabled = !past.length;
   el<HTMLButtonElement>("redo").disabled = !future.length;
-  if (!el("page-settings").hidden) syncSettingsPage();
+  if (page === "layouts") syncLayoutsPage();
+  if (page === "settings") syncSettingsPage();
 }
 
-function showPage(page: "notes" | "settings") {
-  el("page-notes").hidden = page !== "notes";
-  el("page-settings").hidden = page !== "settings";
-  if (page === "settings") el("open-settings").setAttribute("aria-current", "page");
-  else el("open-settings").removeAttribute("aria-current");
+function showPage(next: typeof page) {
+  page = next;
+  for (const name of ["notes", "layouts", "settings"]) {
+    el(`page-${name}`).hidden = name !== page;
+    const nav = document.getElementById(`open-${name}`);
+    if (name === page) nav?.setAttribute("aria-current", "page");
+    else nav?.removeAttribute("aria-current");
+  }
   sync();
 }
 
@@ -692,7 +975,8 @@ async function start() {
   // Listen before asking for state, so no change can slip in between.
   await listen<Doc>("doc-changed", (e) => {
     if (!doc) return;
-    if (JSON.stringify(e.payload.notes) !== JSON.stringify(doc.notes)) remember();
+    const sameLayout = e.payload.layout === doc.layout;
+    if (sameLayout && JSON.stringify(e.payload.notes) !== JSON.stringify(doc.notes)) remember();
     doc = e.payload;
     sync();
   });
@@ -722,6 +1006,12 @@ async function start() {
   el("toast-undo").addEventListener("click", undo);
   el("unhide").addEventListener("click", () => setHidden(false));
   el("open-settings").addEventListener("click", () => showPage("settings"));
+  el("open-layouts").addEventListener("click", () => showPage("layouts"));
+  el("layout-switch").addEventListener("change", () => {
+    const id = el<HTMLSelectElement>("layout-switch").value;
+    if (id) openLayout(id);
+    showPage(id ? "notes" : "layouts");
+  });
   document.querySelectorAll<HTMLElement>(".scenes button").forEach((b) => {
     b.addEventListener("click", () => setScene(b.dataset.scene!));
   });

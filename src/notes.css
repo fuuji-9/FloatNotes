@@ -16,10 +16,15 @@
   font-variation-settings: "opsz" 14;
 }
 
-.text-widget.card {
-  padding: 0.7em 0.9em;
-  border-radius: 0.45em;
+/* Line spacing goes between lines only. Without this, half of it would also sit
+   above the first line and below the last, padding out the card. */
+.text-widget::before,
+.text-widget::after {
+  content: "";
+  display: table;
 }
+.text-widget::before { margin-bottom: var(--trim); }
+.text-widget::after { margin-top: var(--trim); }
 
 /* To-do items */
 .task {
