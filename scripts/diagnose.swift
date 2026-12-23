@@ -3,6 +3,7 @@ setvbuf(stdout, nil, _IONBF, 0)
 func run(_ t: String, _ a: String...) { let p = Process(); p.executableURL = URL(fileURLWithPath: t); p.arguments = a; p.standardOutput = FileHandle.nullDevice; try! p.run(); p.waitUntilExit() }
 func wait(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 let store = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.fuuji9.textwidget/.widget-settings.json")
+try! FileManager.default.createDirectory(at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
 try! #"{"doc":{"notes":[{"text":"☐ Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}"#.write(to: store, atomically: true, encoding: .utf8)
 run("/usr/bin/open", CommandLine.arguments[1])
 wait(8)
