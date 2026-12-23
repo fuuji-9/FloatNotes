@@ -17,6 +17,28 @@ public static class Mouse {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, int[] rect);
+    static string Describe(IntPtr window) {
+        uint pid;
+        GetWindowThreadProcessId(window, out pid);
+        var name = new System.Text.StringBuilder(100);
+        GetClassNameW(window, name, 100);
+        var r = new int[4];
+        GetWindowRect(window, r);
+        return string.Format("{0} pid {1} style {2:X} at {3}", name, pid, GetWindowLongW(window, -20), string.Join(",", r));
+    }
+    // What is on screen, front to back, for working out a failure.
+    public static void Dump(int x, int y) {
+        var hit = WindowFromPoint(new Point { X = x, Y = y });
+        Console.WriteLine("at " + x + "," + y + ": " + Describe(hit) + " in " + Describe(GetAncestor(hit, 2)));
+        for (var w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero; w = GetWindow(w, 2))
+            if (IsWindowVisible(w)) Console.WriteLine("  " + Describe(w));
+    }
     // The process a click here would go to.
     public static uint Owner(int x, int y) {
         uint pid;
@@ -25,7 +47,7 @@ public static class Mouse {
     }
 }
 "@
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Mouse]::SetProcessDPIAware() | Out-Null
 
 function Wait-For($what, [scriptblock]$test) {
@@ -66,6 +88,16 @@ try {
     Wait-For "one click ticks the item" { (Get-Content $store -Raw -Encoding utf8).Contains($ticked) }
     if ([Mouse]::GetForegroundWindow() -ne $before) { throw "the click took focus from another window" }
     Write-Host "ok: the click did not take focus"
+} catch {
+    Write-Host "app $($app.Id) running: $(-not $app.HasExited)"
+    [Mouse]::Dump($x, $y)
+    Get-Content $store -Raw -Encoding utf8 | Write-Host
+    throw
 } finally {
+    New-Item -ItemType Directory -Force shots | Out-Null
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $shot.Save("$PWD/shots/desktop.png")
     Stop-Process $app, $server -ErrorAction SilentlyContinue
 }

@@ -172,13 +172,15 @@ pub fn attach(hwnd: HWND, display: &str) {
 }
 
 fn enforced_ex_style(ex: u32, clickable: bool) -> u32 {
-    let on = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    let on = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    let ignore = WS_EX_LAYERED | WS_EX_TRANSPARENT;
     let ex = (ex | on.0) & !WS_EX_APPWINDOW.0;
-    // Clicks fall through to whatever is behind a transparent window.
+    // Together these let clicks fall through. Both have to go: a layered window
+    // whose opacity was never set gets no clicks either.
     if clickable {
-        ex & !WS_EX_TRANSPARENT.0
+        ex & !ignore.0
     } else {
-        ex | WS_EX_TRANSPARENT.0
+        ex | ignore.0
     }
 }
 
@@ -393,7 +395,7 @@ mod tests {
             assert_ne!(ex & s.0, 0);
         }
         let clickable = enforced_ex_style(ex, true);
-        assert_eq!(clickable, ex & !WS_EX_TRANSPARENT.0);
+        assert_eq!(clickable, ex & !(WS_EX_LAYERED | WS_EX_TRANSPARENT).0);
         assert_eq!(enforced_ex_style(clickable, false), ex);
     }
 }
