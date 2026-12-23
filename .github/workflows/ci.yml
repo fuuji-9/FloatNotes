@@ -82,6 +82,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Diagnose clicks (temporary)
+        run: |
+          npx tauri build --debug --bundles app
+          swift scripts/diagnose.swift "src-tauri/target/debug/bundle/macos/Float Notes.app"
 
   build-macos:
     runs-on: macos-15-intel
