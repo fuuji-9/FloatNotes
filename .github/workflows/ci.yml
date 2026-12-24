@@ -82,6 +82,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Show the screens in the log (temporary)
+        run: |
+          npx tauri build --debug --bundles app
+          mkdir -p /tmp/shots
+          swift scripts/smoke-macos.swift "src-tauri/target/debug/bundle/macos/Float Notes.app" /tmp/shots || code=1
+          screencapture -x /tmp/shots/end.png
+          for f in /tmp/shots/*.png; do
+            sips -Z 1500 -s format jpeg -s formatOptions 60 $f --out /tmp/s.jpg >/dev/null
+            echo "SHOT $(basename $f .png) $(base64 -i /tmp/s.jpg | tr -d '\n')"
+          done
+          exit ${code:-0}
 
   build-macos:
     runs-on: macos-15-intel

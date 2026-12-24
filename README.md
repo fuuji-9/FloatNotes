@@ -9,8 +9,8 @@ where you want it in the preview. Changes save as you make them, and Undo takes
 them back. Right-click the tray icon to add a note, show or hide notes, open
 **Settings** or quit.
 
-**New to-do list** adds a note with tick boxes. Enter starts the next item, and
-**Add tick boxes** turns any note into a list. Typing `[] ` makes a box too.
+**New to-do list** adds a note with checkboxes. Enter starts the next item, and
+**Add checkboxes** turns any note into a list. Typing `[] ` makes a box too.
 
 A layout is a complete set of notes with its own text, styles and positions. Keep
 as many as you like, switch between them in the editor or the tray menu, and start
@@ -25,7 +25,8 @@ with the app and every font installed on the computer.
 
 The first two can be turned off in Settings.
 
-On a Mac the icon is in the menu bar, and any click on it opens the menu. The
+On a Mac the icon is in the menu bar. Click it to write a to-do (Enter adds it),
+clear checked to-dos, or do anything the tray menu does. The
 shortcuts use Control+Option for the first two and Command for the rest.
 
 ## Install

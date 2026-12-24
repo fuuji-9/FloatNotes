@@ -188,6 +188,25 @@ pub fn attach(window: &WebviewWindow, display: &str) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Have a window open over whatever is on screen, like a menu: on any Space, and
+/// over an app that fills the screen. Must be called on the main thread.
+pub fn float_like_menu(window: &WebviewWindow) {
+    let Ok(ptr) = window.ns_window() else { return };
+    // SAFETY: Tauri hands out a live NSWindow, and we are on the main thread.
+    let Some(ns) = (unsafe { Retained::retain(ptr.cast::<NSWindow>()) }) else {
+        return;
+    };
+    let menus = unsafe { CGWindowLevelForKey(CGWindowLevelKey::PopUpMenuWindowLevelKey) };
+    ns.setLevel(menus as isize);
+    unsafe {
+        ns.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+    }
+}
+
 fn place() {
     let list = monitors();
     let Some(work) = pick(&list, &lock(&DISPLAY)).map(|m| m.work) else {

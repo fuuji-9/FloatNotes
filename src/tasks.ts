@@ -22,9 +22,6 @@ export const countDone = (text: string) => lines(text).filter((l) => l.done).len
 /** What to call a note: its first line with words on it. */
 export const title = (text: string) => lines(text).map((l) => l.text.trim()).find(Boolean) ?? "Empty note";
 
-/** A line without its box. */
-export const withoutBox = (line: string) => parse(line).text;
-
 /** Every line with words on it becomes an item. */
 export const addBoxes = (text: string) =>
   text.trim() ? lines(text).map((l) => write({ ...l, task: l.task || !!l.text.trim() })).join("\n") : `${OPEN} `;

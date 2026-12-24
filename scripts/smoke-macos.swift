@@ -114,6 +114,50 @@ if text().contains("☐ Tick me") {
     check(text().contains("☑ Tick me"), "a click beside the item goes to the desktop")
 }
 
+func type(_ text: String, key: CGKeyCode = 0) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
+        if !text.isEmpty {
+            let units = Array(text.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+}
+
+// The panel under the menu bar icon.
+let icon = waitFor("the menu bar icon") { windows().first { $0.layer == Int(CGWindowLevelForKey(.statusWindow)) && $0.bounds.width < 100 } }
+let panelLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+func panel() -> Win? { windows().first { $0.layer == panelLevel } }
+func clickIcon() { click(CGPoint(x: icon.bounds.midX, y: icon.bounds.midY)) }
+clickIcon()
+_ = waitFor("the panel to open") { panel() }
+RunLoop.current.run(until: Date().addingTimeInterval(2))
+let open = panel()!.bounds
+check(open.minY >= icon.bounds.maxY && open.minY < icon.bounds.maxY + 40 && open.maxX <= screen.frame.maxX, "the panel hangs from the icon: \(open) under \(icon.bounds)")
+for character in "Typed here" { type(String(character)) }
+screenshot("panel")
+type("", key: 36)
+_ = waitFor("Enter to add the to-do") { text().contains("☐ Typed here") ? true : nil }
+check(true, "typing in the panel and pressing Enter adds a to-do")
+if text().contains("☑ Tick me") {
+    click(CGPoint(x: open.minX + 90, y: open.minY + 70))
+    _ = waitFor("the ticked to-do to be cleared") { text().contains("Tick me") ? nil : true }
+    check(text().contains("☐ Typed here"), "clearing removes only what is ticked")
+    screenshot("cleared")
+}
+type("", key: 53)
+_ = waitFor("Escape to close the panel") { panel() == nil ? true : nil }
+_ = waitFor("the app in front to get the keyboard back") { app()!.isActive ? nil : true }
+check(windows().contains { $0.layer == noteLevel }, "Escape closes the panel and leaves the note")
+clickIcon()
+_ = waitFor("the panel to open again") { panel() }
+RunLoop.current.run(until: Date().addingTimeInterval(1))
+clickIcon()
+_ = waitFor("a second click on the icon to close the panel") { panel() == nil ? true : nil }
+check(true, "clicking the icon opens and closes the panel")
+
 run("/usr/bin/open", appPath)
 _ = waitFor("settings after opening the app again") { windows().first { $0.layer == 0 && $0.bounds.width > 300 } }
 check(windows().filter { $0.layer == noteLevel }.count == 1, "opening the app again shows settings, not a second note")

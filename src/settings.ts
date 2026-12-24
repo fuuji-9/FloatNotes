@@ -19,7 +19,7 @@ import {
 } from "./config";
 import { templateNames, templateNotes } from "./layouts";
 import { fontStyle, HORIZONTAL, renderNotes, rgba, VERTICAL } from "./render";
-import { addBoxes, hasDone, hasTasks, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, withoutBox } from "./tasks";
+import { addBoxes, hasDone, hasTasks, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, title as titleOf } from "./tasks";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => el<HTMLInputElement>(id);
@@ -120,11 +120,7 @@ function hideToast() {
 // ---------------------------------------------------------------------------
 // Notes
 
-const title = (note: Note) =>
-  note.text
-    .split("\n")
-    .map((line) => withoutBox(line).trim())
-    .find(Boolean) ?? "Empty note";
+const title = (note: Note) => titleOf(note.text);
 
 async function addNote(command: "add_note" | "add_todo" = "add_note") {
   try {
@@ -879,7 +875,7 @@ function buildControls() {
   syncers.push((note) => {
     // Setting the same value would move the cursor to the end.
     if (text.value !== note.text) text.value = note.text;
-    el("boxes").textContent = hasTasks(note.text) ? "Remove tick boxes" : "Add tick boxes";
+    el("boxes").textContent = hasTasks(note.text) ? "Remove checkboxes" : "Add checkboxes";
     el("clear-done").hidden = !hasDone(note.text);
   });
   input("visible").addEventListener("change", () => toggleNote(selected));

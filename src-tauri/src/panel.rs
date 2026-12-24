@@ -88,9 +88,12 @@ pub fn open(app: &AppHandle) {
 
 fn show(window: &WebviewWindow) {
     place(window);
-    // Undoes the hide() in `dismiss`.
     #[cfg(target_os = "macos")]
-    let _ = window.app_handle().show();
+    {
+        crate::overlay::float_like_menu(window);
+        // Undoes the hide() in `dismiss`.
+        let _ = window.app_handle().show();
+    }
     let _ = window.show();
     let _ = window.set_focus();
     let _ = window.emit_to(LABEL, "panel-opened", ());
