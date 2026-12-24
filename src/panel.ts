@@ -11,6 +11,10 @@ const MOST_NOTES = 10;
 let doc: Doc;
 const plog = (text: string) => void invoke("page_log", { text });
 plog("script " + document.visibilityState);
+for (const kind of ["focus", "blur"]) window.addEventListener(kind, () => plog("window " + kind));
+for (const kind of ["focus", "blur", "input"]) input.addEventListener(kind, () => plog(`task ${kind} "${input.value}"`));
+window.addEventListener("keydown", (e) => plog(`key ${e.key} composing=${e.isComposing}`), true);
+window.addEventListener("submit", () => plog("submit"), true);
 
 function say(message: string, { undo = false, bad = false } = {}) {
   el("status-text").textContent = message;
