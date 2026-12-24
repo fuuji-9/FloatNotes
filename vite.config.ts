@@ -29,7 +29,8 @@ export default defineConfig(async () => ({
     },
   },
   build: {
-    target: "chrome123", // WebView2 is evergreen; needed for light-dark()
+    // First engines with light-dark(): WebView2 is evergreen, macOS 14.5 has Safari 17.5.
+    target: ["chrome123", "safari17.5"],
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),

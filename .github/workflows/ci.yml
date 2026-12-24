@@ -55,3 +55,81 @@ jobs:
         working-directory: src-tauri
         run: cargo build --locked
 
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Launch the app and click a to-do item
+        shell: pwsh
+        run: scripts/smoke-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshot
+          path: shots
+          if-no-files-found: ignore
+
+  test-macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+  build-macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Build the app and disk image
+        run: npm run release:mac
+      - name: Launch the app and check it
+        run: |
+          mkdir -p shots
+          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screenshots-intel
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloatNotes-macos
+          path: releases/
+
+  launch-macos-arm:
+    needs: build-macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FloatNotes-macos
+          path: releases
+      - name: Launch the app on Apple silicon and check it
+        run: |
+          mkdir -p shots app
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg releases/v*/*.dmg
+          cp -R "/tmp/dmg/Float Notes.app" app/
+          swift scripts/smoke-macos.swift "app/Float Notes.app" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screenshots-arm
+          path: shots
+          if-no-files-found: ignore
