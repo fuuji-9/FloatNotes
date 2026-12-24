@@ -39,11 +39,6 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn log(what: &str) {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
-    eprintln!("APP {:.3} {what}", t.as_secs_f64() % 1000.0);
-}
-
 fn is_open(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false))
@@ -58,12 +53,10 @@ pub fn icon_pressed(app: &AppHandle) {
         .closed
         .is_some_and(|at| at.elapsed() < Duration::from_millis(200));
     s.pressed_open = open || just_closed;
-    log(&format!("down open={open} just_closed={just_closed}"));
 }
 
 pub fn icon_released(app: &AppHandle) {
     let was_open = std::mem::take(&mut state().pressed_open);
-    log(&format!("up was_open={was_open}"));
     if was_open {
         close(app);
     } else {
@@ -91,7 +84,6 @@ pub fn open(app: &AppHandle) {
             .visible_on_all_workspaces(true)
             .visible(false)
             .build();
-        log("built");
         if let Err(e) = built {
             eprintln!("could not open the menu: {e}");
         }
@@ -100,7 +92,6 @@ pub fn open(app: &AppHandle) {
 
 fn show(window: &WebviewWindow) {
     state().opened = Some(Instant::now());
-    log("show");
     place(window);
     #[cfg(target_os = "macos")]
     {
@@ -110,7 +101,6 @@ fn show(window: &WebviewWindow) {
     }
     let _ = window.show();
     let _ = window.set_focus();
-    log(&format!("shown visible={:?} focused={:?}", window.is_visible(), window.is_focused()));
     let _ = window.emit_to(LABEL, "panel-opened", ());
     keep_focus(window.app_handle().clone());
 }
@@ -118,7 +108,6 @@ fn show(window: &WebviewWindow) {
 /// Another app that is just coming to the front can take the keyboard from a panel
 /// that has only just opened, so ask for it again for a moment.
 fn keep_focus(app: AppHandle) {
-    if std::env::var("NOFIX").is_ok() { return; }
     std::thread::spawn(move || {
         let started = Instant::now();
         while started.elapsed() < SETTLE {
@@ -130,7 +119,6 @@ fn keep_focus(app: AppHandle) {
                 return;
             }
             if !window.is_focused().unwrap_or(true) {
-                log("focus again");
                 let _ = window.set_focus();
             }
         }
@@ -142,8 +130,7 @@ fn keep_focus(app: AppHandle) {
 pub fn lost_focus(app: &AppHandle) {
     let settling = state().opened.is_some_and(|at| at.elapsed() < SETTLE);
     let clicked = crate::overlay::pointer().is_some_and(|p| p.pressed);
-    log(&format!("lost focus settling={settling} clicked={clicked}"));
-    if clicked || !settling || std::env::var("NOFIX").is_ok() {
+    if clicked || !settling {
         close(app);
     }
 }
@@ -155,7 +142,6 @@ pub fn fit(window: &WebviewWindow, height: f64) {
         s.height = height.clamp(100.0, 2000.0);
         std::mem::take(&mut s.waiting)
     };
-    log(&format!("fit {height} show_now={show_now}"));
     if show_now {
         show(window);
     } else {
@@ -167,7 +153,6 @@ pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         if window.is_visible().unwrap_or(false) {
             state().closed = Some(Instant::now());
-            log("close");
             let _ = window.hide();
         }
     }

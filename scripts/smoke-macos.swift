@@ -1,7 +1,6 @@
 // Launches a built Float Notes.app and checks the overlay really behaves on macOS.
 // Usage: swift scripts/smoke-macos.swift "path/to/Float Notes.app" [screenshot folder]
 import AppKit
-setvbuf(stdout, nil, _IOLBF, 0)
 
 let appPath = CommandLine.arguments[1]
 let shots = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : nil
@@ -16,8 +15,6 @@ func run(_ tool: String, _ args: String...) {
     try! p.run()
     p.waitUntilExit()
 }
-
-func now() -> String { String(format: "%.3f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)) }
 
 func app() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first
@@ -37,23 +34,19 @@ func waitFor<T>(_ what: String, _ find: () -> T?) -> T {
         if let found = find() { return found }
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
     }
-    fail("timed out waiting for \(what); windows: \(windows())")
+    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+    fail("timed out waiting for \(what); front app: \(front); windows: \(windows())")
 }
 
 func fail(_ message: String) -> Never {
     print("::error::\(message)")
-    print("TEST \(now()) front=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-") pointer=\(CGEvent(source: nil)!.location)")
-    for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? [] {
-        print("WINDOW \(w[kCGWindowOwnerName as String] ?? "") layer=\(w[kCGWindowLayer as String] ?? "") \(w[kCGWindowName as String] ?? "")")
-    }
-    screenshot("fail")
     app()?.terminate()
     exit(1)
 }
 
 func check(_ ok: Bool, _ what: String) {
     if !ok { fail("failed: \(what)") }
-    print("ok: \(what) [\(now())]")
+    print("ok: \(what)")
 }
 
 func screenshot(_ name: String) {
@@ -72,7 +65,7 @@ if !FileManager.default.fileExists(atPath: store.path) {
     try! #"{"doc":{"notes":[{"text":"☐ Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}"#.write(to: store, atomically: true, encoding: .utf8)
 }
 
-run("/usr/bin/open", "--stderr", "/tmp/app-err.txt", appPath)
+run("/usr/bin/open", appPath)
 let note = waitFor("the note") { windows().first { $0.layer == noteLevel } }
 check(true, "the note sits just above the desktop icons")
 
