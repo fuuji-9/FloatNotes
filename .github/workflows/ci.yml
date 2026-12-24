@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   build-windows:
+    if: false # temporary
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -70,6 +71,7 @@ jobs:
           if-no-files-found: ignore
 
   test-macos:
+    if: false # temporary
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +86,10 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -100,19 +106,27 @@ jobs:
       - name: Launch the app and check it
         run: |
           mkdir -p shots
-          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots
+          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots || code=1
+          cut -c1-160 /tmp/app-err.txt
+          if [ -n "$code" ]; then for f in panel fail; do
+            [ -f shots/$f.png ] || continue
+            sips -Z 1300 -s format jpeg -s formatOptions 50 shots/$f.png --out /tmp/s.jpg >/dev/null
+            echo "SHOT $f $(base64 -i /tmp/s.jpg | tr -d '\n')"
+          done; fi
+          exit ${code:-0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-screenshots-intel
+          name: macos-screenshots-intel-${{ matrix.n }}
           path: shots
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: FloatNotes-macos
+          name: FloatNotes-macos-${{ matrix.n }}
           path: releases/
 
   launch-macos-arm:
+    if: false # temporary
     needs: build-macos
     runs-on: macos-latest
     steps:

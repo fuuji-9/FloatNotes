@@ -166,6 +166,7 @@ fn set_task(app: AppHandle, id: String, line: usize, done: bool) {
 /// Add a to-do from the panel. Returns the name of the list it went into.
 #[tauri::command]
 fn add_task(app: AppHandle, list: Option<String>, text: String) -> Result<String, String> {
+    panel::log(&format!("add_task {list:?} {text:?}"));
     let mut added = Err(String::new());
     change(&app, |doc| {
         added = doc.add_task(list.as_deref(), &text).map(|id| {
@@ -199,6 +200,11 @@ fn tray_item(app: AppHandle, id: String) {
         panel::close(&app);
     }
     on_tray_item(&app, &id);
+}
+
+#[tauri::command]
+fn page_log(text: String) {
+    panel::log(&format!("page: {text}"));
 }
 
 #[tauri::command]
@@ -524,12 +530,16 @@ fn main() {
             undo_clear,
             tray_item,
             fit_panel,
+            page_log,
             close_panel,
             list_fonts,
             set_autostart,
             close_window
         ])
         .on_window_event(|window, event| {
+            if let WindowEvent::Focused(f) = event {
+                panel::log(&format!("focused {} {f}", window.label()));
+            }
             match (event, window.label()) {
                 (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
                 (WindowEvent::Focused(false), panel::LABEL) => {
