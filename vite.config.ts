@@ -34,6 +34,7 @@ export default defineConfig(async () => ({
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
+        panel: resolve(__dirname, "panel.html"),
         settings: resolve(__dirname, "settings.html"),
       },
     },

@@ -136,6 +136,18 @@ impl Default for Doc {
     }
 }
 
+/// What `Doc::clear_done` did to one note.
+pub struct Cleared {
+    id: String,
+    pub count: usize,
+    before: String,
+    after: String,
+}
+
+fn is_task(line: &str) -> bool {
+    line.starts_with([TASK_OPEN, TASK_DONE])
+}
+
 fn clamp(value: &mut f64, min: f64, max: f64, fallback: f64) {
     *value = if value.is_finite() {
         value.clamp(min, max)
@@ -228,6 +240,10 @@ impl Note {
             note.card_radius = (note.font_size * 0.45).round();
         }
         note
+    }
+
+    pub fn has_done(&self) -> bool {
+        self.text.lines().any(|l| l.starts_with(TASK_DONE))
     }
 
     /// First line with something on it, shortened for menus.
@@ -411,6 +427,77 @@ impl Doc {
             };
         }
         Ok(id)
+    }
+
+    /// Write a new to-do into the wanted list, else into the first one there is,
+    /// else into a new list. Returns the id of the note it went into.
+    pub fn add_task(&mut self, list: Option<&str>, text: &str) -> Result<String, String> {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lists = || self.notes.iter().filter(|n| n.text.lines().any(is_task));
+        let found = lists()
+            .find(|n| Some(n.id.as_str()) == list)
+            .or_else(|| lists().find(|n| n.visible))
+            .or_else(|| lists().next())
+            .map(|n| n.id.clone());
+        let id = match found {
+            Some(id) => id,
+            None => self.add_todo()?,
+        };
+        if let Some(note) = self.notes.iter_mut().find(|n| n.id == id) {
+            let mut lines: Vec<String> = note.text.split('\n').map(String::from).collect();
+            let item = format!("{TASK_OPEN} {text}");
+            // An item still waiting for its words comes first.
+            let blank = |l: &String| {
+                l.strip_prefix(TASK_OPEN)
+                    .is_some_and(|t| t.trim().is_empty())
+            };
+            if let Some(at) = lines.iter().position(blank) {
+                lines[at] = item;
+            } else {
+                let after = lines.iter().rposition(|l| is_task(l));
+                lines.insert(after.map_or(lines.len(), |at| at + 1), item);
+            }
+            note.text = lines.join("\n");
+        }
+        Ok(id)
+    }
+
+    /// Remove every ticked item and return the text before and after, by note.
+    pub fn clear_done(&mut self) -> Vec<Cleared> {
+        let mut cleared = Vec::new();
+        for note in &mut self.notes {
+            let mut left: Vec<&str> = note.text.split('\n').collect();
+            let before = left.len();
+            left.retain(|l| !l.starts_with(TASK_DONE));
+            let count = before - left.len();
+            if count == 0 {
+                continue;
+            }
+            // Keep a finished list a list, ready for the next to-do. The desktop
+            // doesn't draw an item with no words.
+            let open = format!("{TASK_OPEN} ");
+            if !left.iter().any(|l| is_task(l)) {
+                left.push(&open);
+            }
+            let after = left.join("\n");
+            cleared.push(Cleared {
+                id: note.id.clone(),
+                count,
+                before: std::mem::replace(&mut note.text, after.clone()),
+                after,
+            });
+        }
+        cleared
+    }
+
+    /// Put cleared items back, except in notes that have changed since.
+    pub fn undo_clear(&mut self, cleared: Vec<Cleared>) {
+        for c in cleared {
+            let same = |n: &&mut Note| n.id == c.id && n.text == c.after;
+            if let Some(note) = self.notes.iter_mut().find(same) {
+                note.text = c.before;
+            }
+        }
     }
 
     /// Tick or untick the to-do item on one line of a note. Does nothing if that
@@ -633,6 +720,52 @@ mod tests {
         doc.set_task("a", 99, true);
         doc.set_task("gone", 0, true);
         assert_eq!(doc, before);
+    }
+
+    #[test]
+    fn new_to_dos_go_into_a_list() {
+        let mut doc = Doc::first_run();
+        let id = doc.add_task(None, " Buy\n milk ").unwrap();
+        assert_eq!(doc.notes[1].id, id);
+        assert_eq!(doc.notes[1].text, "To do\n☐ Buy milk");
+        doc.notes[1].text.push_str("\n\nThat's all");
+        assert_eq!(doc.add_task(None, "Call Sam").unwrap(), id);
+        assert_eq!(
+            doc.notes[1].text,
+            "To do\n☐ Buy milk\n☐ Call Sam\n\nThat's all"
+        );
+        // The chosen list wins, unless it is gone or no longer a list.
+        let other = doc.add_todo().unwrap();
+        assert_eq!(doc.add_task(Some(&other), "Rest").unwrap(), other);
+        assert_eq!(doc.notes[2].text, "To do\n☐ Rest");
+        assert_eq!(doc.add_task(Some("gone"), "x").unwrap(), id);
+        assert_eq!(doc.add_task(Some("note-1"), "y").unwrap(), id);
+        // A list that is switched off is only used when there is no other.
+        doc.notes[1].visible = false;
+        assert_eq!(doc.add_task(None, "z").unwrap(), other);
+    }
+
+    #[test]
+    fn clearing_can_be_undone() {
+        let mut doc = Doc::from_saved(&json!({ "notes": [
+            { "id": "a", "text": "Today\n☑ One\n☐ Two\n☑ Three" },
+            { "id": "b", "text": "☑ All done" },
+            { "id": "c", "text": "Not a list" }
+        ] }));
+        let start = doc.clone();
+        let cleared = doc.clear_done();
+        assert_eq!(cleared.iter().map(|c| c.count).sum::<usize>(), 3);
+        assert_eq!(doc.notes[0].text, "Today\n☐ Two");
+        assert_eq!(doc.notes[1].text, "☐ ");
+        assert_eq!(doc.notes[2].text, "Not a list");
+        doc.undo_clear(cleared);
+        assert_eq!(doc, start);
+        // Later writing is never overwritten.
+        let cleared = doc.clear_done();
+        doc.notes[0].text.push('!');
+        doc.undo_clear(cleared);
+        assert_eq!(doc.notes[0].text, "Today\n☐ Two!");
+        assert_eq!(doc.notes[1].text, "☑ All done");
     }
 
     #[test]

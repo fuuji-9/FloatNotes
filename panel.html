@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Float Notes</title>
+    <link rel="stylesheet" href="/src/fonts.css" />
+    <link rel="stylesheet" href="/src/theme.css" />
+    <link rel="stylesheet" href="/src/panel.css" />
+    <script type="module" src="/src/panel.ts"></script>
+  </head>
+  <body>
+    <main id="panel">
+      <form id="add" autocomplete="off">
+        <input type="text" id="task" placeholder="Add a to-do" aria-label="Add a to-do" maxlength="500" enterkeyhint="done" />
+        <label class="to" id="list-row" hidden>in <select id="list"></select></label>
+      </form>
+      <button type="button" class="row" id="clear">Clear checked to-dos<small id="done-count"></small></button>
+      <p class="status" role="status" id="status" hidden><span id="status-text"></span> <button type="button" id="undo">Undo</button></p>
+      <hr />
+      <button type="button" class="row" data-item="edit">Edit notes<small id="edit-key"></small></button>
+      <button type="button" class="row" data-item="new">New note</button>
+      <button type="button" class="row" data-item="new-todo">New to-do list</button>
+      <hr />
+      <button type="button" class="row check" data-item="toggle" id="toggle">Show on desktop<small id="toggle-key"></small></button>
+      <div id="notes"></div>
+      <label class="row" id="layout-row" hidden>Layout <select id="layout"></select></label>
+      <hr />
+      <button type="button" class="row" data-item="settings">Settings</button>
+      <button type="button" class="row" data-item="quit">Quit Float Notes</button>
+    </main>
+  </body>
+</html>

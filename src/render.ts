@@ -1,5 +1,5 @@
 import type { Note } from "./config";
-import { fillText } from "./tasks";
+import { fillText, hasWords } from "./tasks";
 
 export const HORIZONTAL = ["left", "center", "right"] as const;
 export const VERTICAL = ["flex-start", "center", "flex-end"] as const;
@@ -35,7 +35,9 @@ export function renderNotes(root: HTMLElement, notes: Note[], placeholder?: stri
       spot.style.alignItems = { left: "flex-start", center: "center", right: "flex-end" }[h];
       for (const note of here) {
         const text = note.text || placeholder;
-        if (text) spot.append(noteElement(note, text));
+        // Only the preview has a placeholder, and shows what is still to be written.
+        const draft = placeholder !== undefined;
+        if (text && (draft || hasWords(text))) spot.append(noteElement(note, text, draft));
       }
       root.append(spot);
     }
@@ -52,13 +54,13 @@ function cardStyle(note: Note): Partial<CSSStyleDeclaration> {
   };
 }
 
-function noteElement(note: Note, text: string): HTMLElement {
+function noteElement(note: Note, text: string, draft: boolean): HTMLElement {
   const el = document.createElement("div");
   el.className = "text-widget";
   el.dataset.id = note.id;
   el.classList.toggle("empty", !note.text);
   el.style.setProperty("--trim", `${(1 - note.lineHeight) / 2}em`);
-  fillText(el, text);
+  fillText(el, text, draft);
   Object.assign(el.style, fontStyle(note), {
     margin: `${note.padding}px`,
     maxWidth: `calc(${note.maxWidth}% - ${note.padding * 2}px)`,

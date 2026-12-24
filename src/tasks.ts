@@ -17,6 +17,11 @@ const lines = (text: string) => text.split("\n").map(parse);
 export const hasTasks = (text: string) => lines(text).some((l) => l.task);
 export const hasDone = (text: string) => lines(text).some((l) => l.done);
 
+export const countDone = (text: string) => lines(text).filter((l) => l.done).length;
+
+/** What to call a note: its first line with words on it. */
+export const title = (text: string) => lines(text).map((l) => l.text.trim()).find(Boolean) ?? "Empty note";
+
 /** A line without its box. */
 export const withoutBox = (line: string) => parse(line).text;
 
@@ -36,19 +41,26 @@ export function setDone(text: string, index: number, done: boolean): string {
 
 const TICK = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 6.4 5 8.6 9.3 3.7"/></svg>`;
 
-/** Fill a note's element with its text, drawing a tick box for each item. */
-export function fillText(el: HTMLElement, text: string) {
+/** Is there anything to show besides items with no words yet? */
+export const hasWords = (text: string) => lines(text).some((l) => l.text.trim());
+
+/**
+ * Fill a note's element with its text, drawing a tick box for each item.
+ * Items with no words yet are only drawn when `blanks` is set.
+ */
+export function fillText(el: HTMLElement, text: string, blanks: boolean) {
   if (!hasTasks(text)) {
     el.textContent = text;
     return;
   }
   el.replaceChildren(
-    ...lines(text).map((l, i) => {
+    ...lines(text).flatMap((l, i) => {
+      if (l.task && !blanks && !l.text.trim()) return [];
       const row = document.createElement("div");
       if (!l.task) {
         // A line break keeps an empty line as tall as the others.
         row.append(l.text || document.createElement("br"));
-        return row;
+        return [row];
       }
       const task = document.createElement("span");
       task.className = "task";
@@ -62,7 +74,7 @@ export function fillText(el: HTMLElement, text: string) {
       label.textContent = l.text || "\u200b";
       task.append(box, label);
       row.append(task);
-      return row;
+      return [row];
     }),
   );
 }

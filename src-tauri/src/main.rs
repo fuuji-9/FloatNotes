@@ -7,10 +7,11 @@ mod clicks;
 mod fonts;
 #[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
+mod panel;
 mod settings;
 
 use serde::Serialize;
-use settings::Doc;
+use settings::{Cleared, Doc};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -35,6 +36,8 @@ struct AppState {
     taken_shortcuts: Vec<&'static str>,
     /// What the tray menu was last built from, to avoid needless rebuilds.
     tray_key: String,
+    /// The last clearing of ticked to-dos, for undoing it.
+    cleared: Vec<Cleared>,
 }
 type Shared = Mutex<AppState>;
 
@@ -114,6 +117,7 @@ fn apply(app: &AppHandle, doc: Doc) -> Result<(), String> {
     if let Err(e) = refresh_tray(app) {
         eprintln!("could not update the tray menu: {e}");
     }
+    let _ = app.emit_to(panel::LABEL, "doc-changed", &doc);
     let shown = app
         .emit_to("main", "overlay-update", &doc)
         .map_err(|e| e.to_string());
@@ -157,6 +161,54 @@ fn add_todo(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn set_task(app: AppHandle, id: String, line: usize, done: bool) {
     change(&app, |doc| doc.set_task(&id, line, done));
+}
+
+/// Add a to-do from the panel. Returns the name of the list it went into.
+#[tauri::command]
+fn add_task(app: AppHandle, list: Option<String>, text: String) -> Result<String, String> {
+    let mut added = Err(String::new());
+    change(&app, |doc| {
+        added = doc.add_task(list.as_deref(), &text).map(|id| {
+            let note = doc.notes.iter().find(|n| n.id == id);
+            note.map(|n| n.title()).unwrap_or_default()
+        });
+    });
+    added
+}
+
+/// Remove ticked to-dos from the notes of the current layout. Returns how many.
+#[tauri::command]
+fn clear_done(app: AppHandle) -> usize {
+    let mut cleared = Vec::new();
+    change(&app, |doc| cleared = doc.clear_done());
+    let count = cleared.iter().map(|c| c.count).sum();
+    lock(&app.state::<Shared>()).cleared = cleared;
+    count
+}
+
+#[tauri::command]
+fn undo_clear(app: AppHandle) {
+    let cleared = std::mem::take(&mut lock(&app.state::<Shared>()).cleared);
+    change(&app, |doc| doc.undo_clear(cleared));
+}
+
+/// Do what a tray menu item does, for the panel.
+#[tauri::command]
+fn tray_item(app: AppHandle, id: String) {
+    if matches!(id.as_str(), "edit" | "new" | "new-todo" | "settings") {
+        panel::close(&app);
+    }
+    on_tray_item(&app, &id);
+}
+
+#[tauri::command]
+fn fit_panel(window: WebviewWindow, height: f64) {
+    panel::fit(&window, height);
+}
+
+#[tauri::command]
+fn close_panel(app: AppHandle) {
+    panel::dismiss(&app);
 }
 
 /// The overlay's page reports where its to-do items are.
@@ -254,6 +306,21 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
+        "add-task",
+        "Add a to-do",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "clear-done",
+        "Clear checked to-dos",
+        doc.notes.iter().any(|n| n.has_done()),
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
         "edit",
         "Edit notes",
         true,
@@ -337,7 +404,7 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
             .doc
             .notes
             .iter()
-            .map(|n| (&n.id, n.title(), n.visible))
+            .map(|n| (&n.id, n.title(), n.visible, n.has_done()))
             .collect();
         let layouts: Vec<_> = s.doc.layouts.iter().map(|l| (&l.id, &l.name)).collect();
         let key = format!(
@@ -358,6 +425,10 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn on_tray_item(app: &AppHandle, id: &str) {
     match id {
+        "add-task" => panel::open(app),
+        "clear-done" => {
+            clear_done(app.clone());
+        }
         "edit" => open_settings(app, None),
         "new" => {
             let mut added = Err(String::new());
@@ -394,20 +465,23 @@ fn on_tray_item(app: &AppHandle, id: &str) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("tray")
         .tooltip("Float Notes")
-        // On Windows a click opens the app and a right-click opens the menu.
-        // Mac menu bar items open their menu on any click.
-        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        // A click opens the panel on a Mac, where a menu is expected, and the app
+        // on Windows. A right-click opens the menu on both.
+        .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
-            let clicked = matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            );
-            if clicked && !cfg!(target_os = "macos") {
-                open_settings(tray.app_handle(), None);
+            let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state,
+                ..
+            } = event
+            else {
+                return;
+            };
+            let app = tray.app_handle();
+            match button_state {
+                MouseButtonState::Down => panel::icon_pressed(app),
+                MouseButtonState::Up if cfg!(target_os = "macos") => panel::icon_released(app),
+                MouseButtonState::Up => open_settings(app, None),
             }
         })
         .on_menu_event(|app, event| on_tray_item(app, event.id().as_ref()));
@@ -445,13 +519,22 @@ fn main() {
             add_todo,
             set_task,
             set_click_areas,
+            add_task,
+            clear_done,
+            undo_clear,
+            tray_item,
+            fit_panel,
+            close_panel,
             list_fonts,
             set_autostart,
             close_window
         ])
         .on_window_event(|window, event| {
-            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
-                api.prevent_close();
+            match (event, window.label()) {
+                (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
+                // Like a menu, the panel goes away when something else is clicked.
+                (WindowEvent::Focused(false), panel::LABEL) => panel::close(window.app_handle()),
+                _ => {}
             }
         })
         .setup(|app| {
@@ -467,6 +550,7 @@ fn main() {
                 target: None,
                 taken_shortcuts: Vec::new(),
                 tray_key: String::new(),
+                cleared: Vec::new(),
             }));
 
             // Created here rather than in Tauri.toml so its page can't ask for
