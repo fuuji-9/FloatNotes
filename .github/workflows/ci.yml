@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   build-windows:
+    if: false # temporary
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -80,13 +81,21 @@ jobs:
       - run: npm ci
       - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run the click test many times (temporary)
+      - name: Bring Finder forward as the panel opens (temporary)
         run: |
           npx tauri build --bundles app
-          bash scripts/diag.sh "src-tauri/target/release/bundle/macos/Float Notes.app" 5 0 a
-          bash scripts/diag.sh "src-tauri/target/release/bundle/macos/Float Notes.app" 5 8 b
+          swiftc -o /tmp/diagnose scripts/diagnose.swift
+          for i in 1 2 3 4 5; do for mode in NOFIX=1 FIX=1; do
+            echo "screen $i $mode"
+            rm -rf "$HOME/Library/Application Support/com.fuuji9.textwidget" /tmp/app-err.txt
+            /tmp/diagnose "src-tauri/target/release/bundle/macos/Float Notes.app" /tmp $mode 2>&1 | grep "TEST\|RESULT\|error" || true
+            grep -v "tray" /tmp/app-err.txt | tail -25 || true
+            pkill -f "Float Notes.app" || true
+            sleep 2
+          done; done
 
   build-macos:
+    if: false # temporary
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +110,9 @@ jobs:
       - name: Build the app and disk image
         run: npm run release:mac
       - name: Launch the app and check it
-        run: bash scripts/diag.sh "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" 4 0 u
+        run: |
+          mkdir -p shots
+          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

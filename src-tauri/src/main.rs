@@ -544,8 +544,9 @@ fn main() {
             }
             match (event, window.label()) {
                 (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
-                // Like a menu, the panel goes away when something else is clicked.
-                (WindowEvent::Focused(false), panel::LABEL) => panel::close(window.app_handle()),
+                (WindowEvent::Focused(false), panel::LABEL) => {
+                    panel::lost_focus(window.app_handle())
+                }
                 _ => {}
             }
         })

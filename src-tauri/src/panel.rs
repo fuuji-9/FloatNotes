@@ -12,6 +12,8 @@ use tauri::{
 
 pub const LABEL: &str = "panel";
 const WIDTH: f64 = 300.0;
+/// How long another app may still come to the front after the panel has opened.
+const SETTLE: Duration = Duration::from_millis(1000);
 /// Between the panel and the icon or the edge of the screen.
 const GAP: f64 = 6.0;
 
@@ -19,6 +21,7 @@ struct State {
     /// A new window waits for its page to say how tall it is before showing.
     waiting: bool,
     height: f64,
+    opened: Option<Instant>,
     closed: Option<Instant>,
     /// Was it open when the mouse went down on the icon?
     pressed_open: bool,
@@ -27,6 +30,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     waiting: false,
     height: 400.0,
+    opened: None,
     closed: None,
     pressed_open: false,
 });
@@ -95,6 +99,7 @@ pub fn open(app: &AppHandle) {
 }
 
 fn show(window: &WebviewWindow) {
+    state().opened = Some(Instant::now());
     log("show");
     place(window);
     #[cfg(target_os = "macos")]
@@ -107,6 +112,40 @@ fn show(window: &WebviewWindow) {
     let _ = window.set_focus();
     log(&format!("shown visible={:?} focused={:?}", window.is_visible(), window.is_focused()));
     let _ = window.emit_to(LABEL, "panel-opened", ());
+    keep_focus(window.app_handle().clone());
+}
+
+/// Another app that is just coming to the front can take the keyboard from a panel
+/// that has only just opened, so ask for it again for a moment.
+fn keep_focus(app: AppHandle) {
+    if std::env::var("NOFIX").is_ok() { return; }
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < SETTLE {
+            std::thread::sleep(Duration::from_millis(100));
+            let Some(window) = app.get_webview_window(LABEL) else {
+                return;
+            };
+            if !window.is_visible().unwrap_or(false) {
+                return;
+            }
+            if !window.is_focused().unwrap_or(true) {
+                log("focus again");
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
+
+/// Like a menu, the panel goes away when something else is clicked. Losing the
+/// keyboard without a click just after opening isn't that: see `keep_focus`.
+pub fn lost_focus(app: &AppHandle) {
+    let settling = state().opened.is_some_and(|at| at.elapsed() < SETTLE);
+    let clicked = crate::overlay::pointer().is_some_and(|p| p.pressed);
+    log(&format!("lost focus settling={settling} clicked={clicked}"));
+    if clicked || !settling || std::env::var("NOFIX").is_ok() {
+        close(app);
+    }
 }
 
 /// The page tells how tall its contents are, whenever that may have changed.
