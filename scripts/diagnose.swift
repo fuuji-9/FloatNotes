@@ -138,17 +138,32 @@ func type(_ text: String, key: CGKeyCode = 0) {
 let icon = waitFor("the menu bar icon") { windows().first { $0.layer == Int(CGWindowLevelForKey(.statusWindow)) && $0.bounds.width < 100 } }
 let panelLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
 func panel() -> Win? { windows().first { $0.layer == panelLevel } }
-func clickIcon() { click(CGPoint(x: icon.bounds.midX, y: icon.bounds.midY)) }
-clickIcon()
-for _ in 0..<600 where panel() == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
-print("TEST \(now()) panel=\(panel() != nil)")
-run("/usr/bin/open", "-a", "Finder")
-print("TEST \(now()) Finder asked to come forward")
-RunLoop.current.run(until: Date().addingTimeInterval(2))
+let at = CGPoint(x: icon.bounds.midX, y: icon.bounds.midY)
+for left in stride(from: 100.0, through: 0, by: -5) { mouse(.mouseMoved, CGPoint(x: at.x, y: at.y + left), then: 0.015) }
+let thief = Process()
+thief.executableURL = URL(fileURLWithPath: "/bin/sh")
+thief.arguments = ["-c", "sleep \(CommandLine.arguments[4]); open -a Finder"]
+try! thief.run()
+print("TEST \(now()) thief started, down next")
+mouse(.leftMouseDown, at, then: 0.05)
+mouse(.leftMouseUp, at, then: 0.05)
+RunLoop.current.run(until: Date().addingTimeInterval(3.5))
 let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
-print("TEST \(now()) panel=\(panel() != nil) front=\(front)")
-for character in "Typed here" { type(String(character)) }
-type("", key: 36)
-RunLoop.current.run(until: Date().addingTimeInterval(2))
-print("RESULT \(CommandLine.arguments[3]) panel=\(panel() != nil) front=\(front) typed=\(text().contains("☐ Typed here"))")
+let there = panel() != nil
+if there {
+    for character in "Typed here" { type(String(character)) }
+    type("", key: 36)
+    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+}
+print("RESULT \(CommandLine.arguments[3]) delay=\(CommandLine.arguments[4]) panel=\(there) front=\(front) typed=\(text().contains("☐ Typed here"))")
 app()!.terminate()
+// Close the window that Finder opened, or it covers the to-do in the next run.
+run("/usr/bin/open", "-a", "Finder")
+RunLoop.current.run(until: Date().addingTimeInterval(1))
+for down in [true, false] {
+    let w = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: down)!
+    w.flags = .maskCommand
+    w.post(tap: .cghidEventTap)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+}
+RunLoop.current.run(until: Date().addingTimeInterval(1))

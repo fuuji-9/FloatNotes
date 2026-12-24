@@ -82,13 +82,15 @@ jobs:
       - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
       - name: Bring Finder forward as the panel opens (temporary)
+        timeout-minutes: 20
         run: |
           npx tauri build --bundles app
           swiftc -o /tmp/diagnose scripts/diagnose.swift
-          for i in 1 2 3 4 5; do for mode in NOFIX=1 FIX=1; do
+          for i in 0 0.2 0.4 0.6 0.9 1.2; do for mode in NOFIX=1 FIX=1; do
             echo "screen $i $mode"
+            [ ${fails:-0} -lt 3 ] || break 2
             rm -rf "$HOME/Library/Application Support/com.fuuji9.textwidget" /tmp/app-err.txt
-            /tmp/diagnose "src-tauri/target/release/bundle/macos/Float Notes.app" /tmp $mode 2>&1 | grep "TEST\|RESULT\|error" || true
+            /tmp/diagnose "src-tauri/target/release/bundle/macos/Float Notes.app" /tmp $mode $i 2>&1 > /tmp/o.txt || true; grep "TEST\|RESULT\|error" /tmp/o.txt; grep -q RESULT /tmp/o.txt || fails=$((${fails:-0}+1))
             grep -v "tray" /tmp/app-err.txt | tail -25 || true
             pkill -f "Float Notes.app" || true
             sleep 2

@@ -13,7 +13,7 @@ use tauri::{
 pub const LABEL: &str = "panel";
 const WIDTH: f64 = 300.0;
 /// How long another app may still come to the front after the panel has opened.
-const SETTLE: Duration = Duration::from_millis(1000);
+const SETTLE: Duration = Duration::from_millis(1500);
 /// Between the panel and the icon or the edge of the screen.
 const GAP: f64 = 6.0;
 
