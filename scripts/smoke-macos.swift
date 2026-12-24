@@ -40,8 +40,7 @@ func waitFor<T>(_ what: String, _ find: () -> T?) -> T {
 
 func fail(_ message: String) -> Never {
     print("::error::\(message)")
-    print("STORE \((try? String(contentsOf: store, encoding: .utf8)) ?? "none")")
-    screenshot("fail")
+    screenshot("failed")
     app()?.terminate()
     exit(1)
 }
@@ -67,7 +66,7 @@ if !FileManager.default.fileExists(atPath: store.path) {
     try! #"{"doc":{"notes":[{"text":"☐ Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}"#.write(to: store, atomically: true, encoding: .utf8)
 }
 
-run("/usr/bin/open", "--stderr", "/tmp/app-err.txt", appPath)
+run("/usr/bin/open", appPath)
 let note = waitFor("the note") { windows().first { $0.layer == noteLevel } }
 check(true, "the note sits just above the desktop icons")
 

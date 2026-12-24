@@ -39,11 +39,6 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn log(what: &str) {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
-    eprintln!("APP {:.3} {what}", t.as_secs_f64() % 1000.0);
-}
-
 fn is_open(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false))
@@ -62,7 +57,6 @@ pub fn icon_pressed(app: &AppHandle) {
 
 pub fn icon_released(app: &AppHandle) {
     let was_open = std::mem::take(&mut state().pressed_open);
-    log(&format!("up was_open={was_open}"));
     if was_open {
         close(app);
     } else {
@@ -125,7 +119,6 @@ fn keep_focus(app: AppHandle) {
                 return;
             }
             if !window.is_focused().unwrap_or(true) {
-                log("focus again");
                 let _ = window.set_focus();
             }
         }
@@ -137,7 +130,6 @@ fn keep_focus(app: AppHandle) {
 pub fn lost_focus(app: &AppHandle) {
     let settling = state().opened.is_some_and(|at| at.elapsed() < SETTLE);
     let clicked = crate::overlay::pointer().is_some_and(|p| p.pressed);
-    log(&format!("lost focus settling={settling} clicked={clicked}"));
     if clicked || !settling {
         close(app);
     }
@@ -161,7 +153,6 @@ pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         if window.is_visible().unwrap_or(false) {
             state().closed = Some(Instant::now());
-            log("close");
             let _ = window.hide();
         }
     }

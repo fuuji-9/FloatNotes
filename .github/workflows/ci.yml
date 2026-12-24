@@ -12,7 +12,6 @@ concurrency:
 
 jobs:
   build-windows:
-    if: false # temporary
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -71,7 +70,6 @@ jobs:
           if-no-files-found: ignore
 
   test-macos:
-    if: false # temporary
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -86,10 +84,6 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -103,30 +97,28 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - name: Build the app and disk image
         run: npm run release:mac
+      # Clicking the wallpaper of a new Mac brings up a one-time tip about this, which
+      # takes the keyboard from the app being tested.
+      - name: Turn off "Click wallpaper to reveal desktop"
+        run: |
+          defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+          killall WindowManager || true
       - name: Launch the app and check it
         run: |
           mkdir -p shots
-          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots || code=1
-          cut -c1-160 /tmp/app-err.txt
-          if [ -n "$code" ]; then for f in panel fail; do
-            [ -f shots/$f.png ] || continue
-            sips -Z 1300 -s format jpeg -s formatOptions 50 shots/$f.png --out /tmp/s.jpg >/dev/null
-            echo "SHOT $f $(base64 -i /tmp/s.jpg | tr -d '\n')"
-          done; fi
-          exit ${code:-0}
+          swift scripts/smoke-macos.swift "src-tauri/target/universal-apple-darwin/release/bundle/macos/Float Notes.app" shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-screenshots-intel-${{ matrix.n }}
+          name: macos-screenshots-intel
           path: shots
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: FloatNotes-macos-${{ matrix.n }}
+          name: FloatNotes-macos
           path: releases/
 
   launch-macos-arm:
-    if: false # temporary
     needs: build-macos
     runs-on: macos-latest
     steps:
@@ -135,6 +127,12 @@ jobs:
         with:
           name: FloatNotes-macos
           path: releases
+      # Clicking the wallpaper of a new Mac brings up a one-time tip about this, which
+      # takes the keyboard from the app being tested.
+      - name: Turn off "Click wallpaper to reveal desktop"
+        run: |
+          defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+          killall WindowManager || true
       - name: Launch the app on Apple silicon and check it
         run: |
           mkdir -p shots app
