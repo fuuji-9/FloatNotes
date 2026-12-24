@@ -59,64 +59,84 @@
       </section>
 
       <aside class="inspector" id="inspector" aria-label="Style">
-        <section>
-          <h2>Look</h2>
-          <div class="looks" id="looks"></div>
-        </section>
-        <section>
-          <h2>Position</h2>
-          <div class="position">
-            <div class="grid9" id="grid9" role="group" aria-label="Position on screen"></div>
-            <div class="sliders" id="position-sliders"></div>
+        <section class="group">
+          <h2>
+            <button type="button" aria-expanded="false" aria-controls="group-look">Look<span class="now" id="now-look"></span></button>
+          </h2>
+          <div class="group-body" id="group-look" hidden>
+            <div class="looks" id="looks"></div>
           </div>
         </section>
-        <section>
-          <h2>Text</h2>
-          <details class="font-picker" id="font-picker">
-            <summary><span class="visually-hidden">Font: </span><span id="font-name"></span></summary>
-            <input type="search" id="font-search" placeholder="Search fonts" aria-label="Search fonts" />
-            <div class="fonts" id="fonts"></div>
-          </details>
-          <div id="size-slider"></div>
-          <div class="field">
-            <label for="fontWeight">Weight</label>
-            <span class="pair">
-              <button type="button" class="toggle" id="italic">Italic</button>
-              <select id="fontWeight"></select>
-            </span>
+        <section class="group">
+          <h2>
+            <button type="button" aria-expanded="false" aria-controls="group-position">Position<span class="now" id="now-position"></span></button>
+          </h2>
+          <div class="group-body" id="group-position" hidden>
+            <div class="position">
+              <div class="grid9" id="grid9" role="group" aria-label="Position on screen"></div>
+              <div class="sliders" id="position-sliders"></div>
+            </div>
           </div>
-          <div class="field" id="lineAlign-row">
-            <span>Align lines</span>
-            <div class="segmented" id="lineAlign" role="group" aria-label="Align lines"></div>
-          </div>
-          <div class="swatches" id="color" role="group" aria-label="Text colour"></div>
-          <details>
-            <summary>Spacing</summary>
-            <div class="sliders" id="spacing-sliders"></div>
-          </details>
         </section>
-        <section>
-          <h2>Background</h2>
-          <label class="switch"><input type="checkbox" id="card" role="switch" /> Put a card behind the text</label>
-          <div id="card-options">
-            <div class="swatches" id="cardColor" role="group" aria-label="Card colour"></div>
-            <div class="sliders" id="card-sliders"></div>
+        <section class="group">
+          <h2>
+            <button type="button" aria-expanded="false" aria-controls="group-text">Text<span class="now" id="now-text"></span></button>
+          </h2>
+          <div class="group-body" id="group-text" hidden>
+            <details class="font-picker" id="font-picker">
+              <summary><span class="visually-hidden">Font: </span><span id="font-name"></span></summary>
+              <input type="search" id="font-search" placeholder="Search fonts" aria-label="Search fonts" />
+              <div class="fonts" id="fonts"></div>
+            </details>
+            <div class="field">
+              <label for="fontWeight">Weight</label>
+              <span class="pair">
+                <button type="button" class="toggle" id="italic">Italic</button>
+                <select id="fontWeight"></select>
+              </span>
+            </div>
+            <div id="size-slider"></div>
+            <div class="field" id="lineAlign-row">
+              <span>Align lines</span>
+              <div class="segmented" id="lineAlign" role="group" aria-label="Align lines"></div>
+            </div>
+            <div class="swatches" id="color" role="group" aria-label="Text colour"></div>
             <details>
-              <summary>Fine-tune</summary>
-              <div class="sliders" id="card-more"></div>
-              <p class="swatch-label">Border colour</p>
-              <div class="swatches" id="cardBorderColor" role="group" aria-label="Border colour"></div>
+              <summary>Spacing</summary>
+              <div class="sliders" id="spacing-sliders"></div>
             </details>
           </div>
         </section>
-        <section>
-          <h2>Shadow</h2>
-          <div class="segmented" id="shadows" role="group" aria-label="Shadow"></div>
-          <details>
-            <summary>Fine-tune</summary>
-            <div class="swatches" id="shadowColor" role="group" aria-label="Shadow colour"></div>
-            <div class="sliders" id="shadow-sliders"></div>
-          </details>
+        <section class="group">
+          <h2>
+            <button type="button" aria-expanded="false" aria-controls="group-background">Background<span class="now" id="now-background"></span></button>
+          </h2>
+          <div class="group-body" id="group-background" hidden>
+            <label class="switch"><input type="checkbox" id="card" role="switch" /> Put a card behind the text</label>
+            <div id="card-options">
+              <div class="swatches" id="cardColor" role="group" aria-label="Card colour"></div>
+              <div class="sliders" id="card-sliders"></div>
+              <details>
+                <summary>Fine-tune</summary>
+                <div class="sliders" id="card-more"></div>
+                <p class="swatch-label">Border colour</p>
+                <div class="swatches" id="cardBorderColor" role="group" aria-label="Border colour"></div>
+              </details>
+            </div>
+          </div>
+        </section>
+        <section class="group">
+          <h2>
+            <button type="button" aria-expanded="false" aria-controls="group-shadow">Shadow<span class="now" id="now-shadow"></span></button>
+          </h2>
+          <div class="group-body" id="group-shadow" hidden>
+            <div class="segmented" id="shadows" role="group" aria-label="Shadow"></div>
+            <details>
+              <summary>Fine-tune</summary>
+              <div class="swatches" id="shadowColor" role="group" aria-label="Shadow colour"></div>
+              <div class="sliders" id="shadow-sliders"></div>
+            </details>
+          </div>
         </section>
       </aside>
 
