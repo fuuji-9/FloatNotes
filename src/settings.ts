@@ -676,7 +676,7 @@ function setUpFonts() {
     drawFonts();
     const list = el("fonts");
     const chosen = list.querySelector<HTMLElement>("[aria-pressed=true]");
-    if (chosen) list.scrollTop = chosen.offsetTop - list.offsetTop - 80;
+    if (chosen) list.scrollTop = chosen.offsetTop - list.offsetTop - 32;
     input("font-search").focus({ preventScroll: true });
   });
   input("font-search").addEventListener("input", drawFonts);
@@ -699,6 +699,90 @@ function setUpFonts() {
 const LINES = (from: [number, number, number]) =>
   `<svg viewBox="0 0 18 16" aria-hidden="true">${from.map((x, i) => `<path d="M${x} ${3 + i * 5}h${[14, 8, 11][i]}"/>`).join("")}</svg>`;
 const ALIGN_ICONS = { left: LINES([2, 2, 2]), center: LINES([2, 5, 3.5]), right: LINES([2, 8, 5]) };
+
+const spotName = (h: Note["textAlign"], v: Note["verticalAlign"]) =>
+  v !== "center" ? `${SPOT_NAMES[v]} ${SPOT_NAMES[h]}` : h !== "center" ? `Center ${SPOT_NAMES[h]}` : "Center";
+
+// ---------------------------------------------------------------------------
+// Collapsing sections. The panel should never need to scroll, so opening one
+// closes others when they don't all fit, starting with the one unused longest.
+
+/** Ids of the open sections, the most recently used last. */
+let openGroups: string[] = [];
+const FONT_LIST = { tallest: 248, shortest: 96 };
+
+function setOpenGroups(ids: string[]) {
+  openGroups = ids;
+  for (const b of document.querySelectorAll<HTMLElement>(".group h2 button")) {
+    const id = b.getAttribute("aria-controls")!;
+    const isOpen = ids.includes(id);
+    b.setAttribute("aria-expanded", String(isOpen));
+    el(id).hidden = !isOpen;
+  }
+}
+
+function fitGroups() {
+  const panel = el("inspector");
+  if (!panel.clientHeight) return;
+  const excess = () => panel.scrollHeight - panel.clientHeight;
+  const fonts = el("fonts");
+  const scrolled = fonts.scrollTop;
+  fonts.style.height = `${FONT_LIST.tallest}px`;
+  while (openGroups.length > 1 && excess() > 0) setOpenGroups(openGroups.slice(1));
+  // The font list can make do with less height, since it scrolls anyway.
+  if (excess() > 0 && el<HTMLDetailsElement>("font-picker").open) {
+    fonts.style.height = `${Math.max(FONT_LIST.shortest, FONT_LIST.tallest - excess())}px`;
+  }
+  fonts.scrollTop = scrolled;
+}
+
+function setUpGroups() {
+  const panel = el("inspector");
+  const use = (id: string) => setOpenGroups([...openGroups.filter((g) => g !== id), id]);
+  const remember = () => localStorage.setItem("groups", JSON.stringify(openGroups));
+  for (const b of panel.querySelectorAll<HTMLElement>(".group h2 button")) {
+    const id = b.getAttribute("aria-controls")!;
+    b.addEventListener("click", () => {
+      if (openGroups.includes(id)) setOpenGroups(openGroups.filter((g) => g !== id));
+      else use(id);
+      fitGroups();
+      remember();
+    });
+  }
+  for (const body of panel.querySelectorAll<HTMLElement>(".group-body")) {
+    const touched = () => openGroups[openGroups.length - 1] !== body.id && use(body.id);
+    body.addEventListener("pointerdown", touched);
+    body.addEventListener("focusin", touched);
+    // Only one of a section's own folding parts is open at a time.
+    const folds = [...body.querySelectorAll("details")];
+    for (const fold of folds) {
+      fold.addEventListener("toggle", () => {
+        if (fold.open) for (const other of folds) if (other !== fold) other.open = false;
+        fitGroups();
+      });
+    }
+  }
+  const ids = [...panel.querySelectorAll(".group-body")].map((body) => body.id);
+  let saved: unknown;
+  try {
+    saved = JSON.parse(localStorage.getItem("groups") ?? "");
+  } catch {
+    // Nothing saved yet.
+  }
+  setOpenGroups(Array.isArray(saved) ? ids.filter((id) => saved.includes(id)) : ["group-look", "group-text"]);
+  new ResizeObserver(fitGroups).observe(panel);
+
+  /** What each section is set to, so a closed one still says something. */
+  const nameOf = (items: Record<string, unknown>, isOn: (item: never) => boolean) =>
+    Object.keys(items).find((name) => isOn(items[name] as never)) ?? "Custom";
+  syncers.push((note) => {
+    el("now-look").textContent = nameOf(LOOKS, (look: Look) => matches(note, look));
+    el("now-position").textContent = spotName(note.textAlign, note.verticalAlign);
+    el("now-text").textContent = fontName(note.fontFamily);
+    el("now-background").textContent = note.card ? "Card" : "None";
+    el("now-shadow").textContent = nameOf(SHADOWS, (shadow: (n: Note) => Partial<Note>) => matches(note, shadow(note)));
+  });
+}
 
 function buildControls() {
   choices<Look>("looks", Object.entries(LOOKS), matches, (look) => edit({ ...look }), (b, name, look) => {
@@ -723,10 +807,7 @@ function buildControls() {
   const spots = VERTICAL.flatMap((v) => HORIZONTAL.map((h) => ({ h, v })));
   choices(
     "grid9",
-    spots.map((s, i) => [
-      s.h === "center" && s.v === "center" ? "Center" : s.v === "center" ? `Center ${SPOT_NAMES[s.h]}` : `${SPOT_NAMES[s.v]} ${SPOT_NAMES[s.h]}`,
-      { ...s, i },
-    ]),
+    spots.map((s, i) => [spotName(s.h, s.v), { ...s, i }]),
     (note, s) => note.textAlign === s.h && note.verticalAlign === s.v,
     (s) => moveTo(s.i),
     (b, name) => {
@@ -765,8 +846,8 @@ function buildControls() {
     // A glow is the colour of the text, so it follows along.
     return matches(note, SHADOWS.Glow(note)) ? { color, shadowColor: color } : { color };
   });
-  slider("spacing-sliders", "letterSpacing", { label: "Between letters", range: [-10, 30], limits: [-25, 100], step: 0.5 });
-  slider("spacing-sliders", "lineHeight", { label: "Between lines", range: [0.7, 3], step: 0.05 });
+  slider("spacing-sliders", "letterSpacing", { label: "Letters", range: [-10, 30], limits: [-25, 100], step: 0.5 });
+  slider("spacing-sliders", "lineHeight", { label: "Lines", range: [0.7, 3], step: 0.05 });
 
   input("card").addEventListener("change", () => edit({ card: input("card").checked }));
   syncers.push((note) => {
@@ -775,9 +856,9 @@ function buildControls() {
   });
   swatches("cardColor");
   slider("card-sliders", "cardOpacity", { label: "Opacity", range: [0, 100], times: 100, unit: "%" });
-  slider("card-sliders", "cardRadius", { label: "Round corners", range: [0, 100], limits: [0, 400] });
-  slider("card-sliders", "cardPadX", { label: "Space at the sides", range: [0, 150], limits: [0, 400] });
-  slider("card-sliders", "cardPadY", { label: "Space above and below", range: [0, 150], limits: [0, 400] });
+  slider("card-sliders", "cardRadius", { label: "Corners", range: [0, 100], limits: [0, 400] });
+  slider("card-sliders", "cardPadX", { label: "Side space", range: [0, 150], limits: [0, 400] });
+  slider("card-sliders", "cardPadY", { label: "Top and bottom", range: [0, 150], limits: [0, 400] });
   slider("card-more", "cardShadow", { label: "Shadow", range: [0, 100], times: 100, unit: "%" });
   slider("card-more", "cardBorder", { label: "Border", range: [0, 20], limits: [0, 40] });
   swatches("cardBorderColor", (cardBorderColor) => ({ cardBorderColor, cardBorder: current()?.cardBorder || 2 }));
@@ -932,6 +1013,7 @@ function sync() {
   if (note) {
     for (const update of syncers) update(note);
     drawPreview();
+    fitGroups();
   }
   el<HTMLButtonElement>("undo").disabled = !past.length;
   el<HTMLButtonElement>("redo").disabled = !future.length;
@@ -987,6 +1069,7 @@ async function start() {
   if (app.screen) screen = app.screen;
 
   buildControls();
+  setUpGroups();
   setUpDragging();
   setUpSettingsPage();
   setScene(localStorage.getItem("scene") ?? "dusk");

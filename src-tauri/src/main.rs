@@ -288,7 +288,7 @@ fn open_settings(app: &AppHandle, target: Option<String>) {
             WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
                 .title("Float Notes")
                 .inner_size(1180.0, 800.0)
-                .min_inner_size(860.0, 560.0)
+                .min_inner_size(860.0, 640.0)
                 .prevent_overflow()
                 .center()
                 .build();
