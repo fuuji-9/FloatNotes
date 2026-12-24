@@ -82,6 +82,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Open the panel many times (temporary)
+        run: |
+          npx tauri build --bundles app
+          swiftc -o /tmp/diagnose scripts/diagnose.swift
+          for i in $(seq 1 14); do
+            echo "screen $i"
+            rm -rf "$HOME/Library/Application Support/com.fuuji9.textwidget" /tmp/app-err.txt /tmp/shots; mkdir -p /tmp/shots
+            /tmp/diagnose "src-tauri/target/release/bundle/macos/Float Notes.app" /tmp/shots 2>&1 | grep "TEST\|RESULT\|error" || true
+            cat /tmp/app-err.txt || true
+            pkill -f "Float Notes.app" || true
+            sleep 2
+          done
 
   build-macos:
     runs-on: macos-15-intel

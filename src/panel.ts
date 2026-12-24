@@ -9,6 +9,8 @@ const input = el<HTMLInputElement>("task");
 const MOST_NOTES = 10;
 
 let doc: Doc;
+const plog = (text: string) => void invoke("page_log", { text });
+plog("script " + document.visibilityState);
 
 function say(message: string, { undo = false, bad = false } = {}) {
   el("status-text").textContent = message;
@@ -138,10 +140,12 @@ async function start() {
     el("edit-key").textContent = `${keys}N`;
     el("toggle-key").textContent = `${keys}H`;
   }
+  plog("state");
   // The font decides the height.
   await document.fonts.load('14px "DM Sans"');
+  plog("font");
   draw();
   input.focus();
 }
 
-start().catch((err) => console.error("could not open the menu", err));
+start().catch((err) => (plog("error " + err), 0) || console.error("could not open the menu", err));

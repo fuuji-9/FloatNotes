@@ -202,6 +202,11 @@ fn tray_item(app: AppHandle, id: String) {
 }
 
 #[tauri::command]
+fn page_log(text: String) {
+    panel::log(&format!("page: {text}"));
+}
+
+#[tauri::command]
 fn fit_panel(window: WebviewWindow, height: f64) {
     panel::fit(&window, height);
 }
@@ -469,6 +474,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         // on Windows. A right-click opens the menu on both.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
+            if !matches!(event, TrayIconEvent::Move { .. }) {
+                panel::log(&format!("tray {event:?}"));
+            }
             let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state,
@@ -524,12 +532,16 @@ fn main() {
             undo_clear,
             tray_item,
             fit_panel,
+            page_log,
             close_panel,
             list_fonts,
             set_autostart,
             close_window
         ])
         .on_window_event(|window, event| {
+            if let WindowEvent::Focused(f) = event {
+                panel::log(&format!("focused {} {f}", window.label()));
+            }
             match (event, window.label()) {
                 (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
                 // Like a menu, the panel goes away when something else is clicked.

@@ -35,6 +35,11 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+pub fn log(what: &str) {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    eprintln!("APP {:.3} {what}", t.as_secs_f64() % 1000.0);
+}
+
 fn is_open(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false))
@@ -49,10 +54,12 @@ pub fn icon_pressed(app: &AppHandle) {
         .closed
         .is_some_and(|at| at.elapsed() < Duration::from_millis(200));
     s.pressed_open = open || just_closed;
+    log(&format!("down open={open} just_closed={just_closed}"));
 }
 
 pub fn icon_released(app: &AppHandle) {
     let was_open = std::mem::take(&mut state().pressed_open);
+    log(&format!("up was_open={was_open}"));
     if was_open {
         close(app);
     } else {
@@ -80,6 +87,7 @@ pub fn open(app: &AppHandle) {
             .visible_on_all_workspaces(true)
             .visible(false)
             .build();
+        log("built");
         if let Err(e) = built {
             eprintln!("could not open the menu: {e}");
         }
@@ -87,6 +95,7 @@ pub fn open(app: &AppHandle) {
 }
 
 fn show(window: &WebviewWindow) {
+    log("show");
     place(window);
     #[cfg(target_os = "macos")]
     {
@@ -96,6 +105,7 @@ fn show(window: &WebviewWindow) {
     }
     let _ = window.show();
     let _ = window.set_focus();
+    log(&format!("shown visible={:?} focused={:?}", window.is_visible(), window.is_focused()));
     let _ = window.emit_to(LABEL, "panel-opened", ());
 }
 
@@ -106,6 +116,7 @@ pub fn fit(window: &WebviewWindow, height: f64) {
         s.height = height.clamp(100.0, 2000.0);
         std::mem::take(&mut s.waiting)
     };
+    log(&format!("fit {height} show_now={show_now}"));
     if show_now {
         show(window);
     } else {
@@ -117,6 +128,7 @@ pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         if window.is_visible().unwrap_or(false) {
             state().closed = Some(Instant::now());
+            log("close");
             let _ = window.hide();
         }
     }
