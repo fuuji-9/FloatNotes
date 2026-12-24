@@ -1,0 +1,18 @@
+/* Colours shared by the app's own windows. Notes keep their own. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f1eff5, #1a171f);
+  --surface: light-dark(#fff, #25212c);
+  --raised: light-dark(#fff, #302b39);
+  --text: light-dark(#221d2b, #efecf4);
+  --muted: light-dark(#655d74, #aaa2b8);
+  --line: light-dark(#dcd7e5, #3a3444);
+  --control-line: light-dark(#8f869f, #766d86);
+  --accent: light-dark(#66459b, #bba3e6);
+  --on-accent: light-dark(#fff, #221534);
+  --tint: light-dark(#e6def3, #3b3150);
+  --danger: light-dark(#a8233b, #ff9aa5);
+  --radius: 8px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

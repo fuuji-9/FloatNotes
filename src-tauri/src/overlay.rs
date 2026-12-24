@@ -1,11 +1,13 @@
 //! Win32 behaviour for the overlay window.
 //!
 //! The overlay must cover one monitor's work area, stay behind every normal
-//! window, survive Show Desktop (Win+D), never take focus and never eat clicks.
+//! window, survive Show Desktop (Win+D), never take focus and only take the clicks
+//! that clicks.rs asks for.
 //! tao rewrites styles and geometry behind our back (DPI changes in particular),
 //! so instead of setting these once we subclass the window and enforce them on
 //! every change.
 
+use crate::clicks::Pointer;
 use serde::Serialize;
 use std::sync::{
     atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering},
@@ -14,13 +16,14 @@ use std::sync::{
 use windows::{
     core::BOOL,
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         Graphics::Gdi::{
             EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
         },
         UI::{
             Accessibility::{SetWinEventHook, HWINEVENTHOOK},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
@@ -29,6 +32,7 @@ use windows::{
 
 const SUBCLASS_ID: usize = 1;
 const MSG_PLACE: u32 = WM_APP + 0x4F1;
+const MSG_CLICKABLE: u32 = WM_APP + 0x4F2;
 const TIMER_PLACE: usize = 0xF10A;
 const TIMER_ZORDER: usize = 0xF10B;
 const IS_PRIMARY: u32 = 1; // MONITORINFOF_PRIMARY
@@ -36,6 +40,8 @@ const IS_PRIMARY: u32 = 1; // MONITORINFOF_PRIMARY
 static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 /// True while Show Desktop has lifted the wallpaper above everything.
 static RAISED: AtomicBool = AtomicBool::new(false);
+/// True while the pointer is over something in the overlay that can be clicked.
+static CLICKABLE: AtomicBool = AtomicBool::new(false);
 /// Remaining follow-up checks after a focus change.
 static CHECKS: AtomicU32 = AtomicU32::new(0);
 static DISPLAY: Mutex<String> = Mutex::new(String::new());
@@ -114,15 +120,44 @@ pub fn set_display(display: &str) {
     }
 }
 
+/// Where the pointer is on the overlay. Safe to call from any thread.
+pub fn pointer() -> Option<Pointer> {
+    let r = (*lock(&BOUNDS))?;
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    let down = |key: i32| unsafe { GetAsyncKeyState(key) } < 0;
+    Some(Pointer {
+        x: f64::from(at.x - r.left) / f64::from((r.right - r.left).max(1)),
+        y: f64::from(at.y - r.top) / f64::from((r.bottom - r.top).max(1)),
+        pressed: down(VK_LBUTTON.0.into()) || down(VK_RBUTTON.0.into()),
+    })
+}
+
+/// Take clicks, or let them through. Safe to call from any thread.
+pub fn set_clickable(clickable: bool) {
+    CLICKABLE.store(clickable, Ordering::Relaxed);
+    if let Some(hwnd) = overlay() {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), MSG_CLICKABLE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Any write to the style passes through WM_STYLECHANGING, which applies ours.
+fn refresh_style(hwnd: HWND) {
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    }
+}
+
 /// Take over the window. Must be called on the main (window-owning) thread.
 pub fn attach(hwnd: HWND, display: &str) {
     *lock(&DISPLAY) = display.to_string();
     OVERLAY.store(hwnd.0 as isize, Ordering::Relaxed);
     unsafe {
         let _ = SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, 0);
-        // Any write passes through WM_STYLECHANGING, which applies our styles.
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        refresh_style(hwnd);
         SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND,
             EVENT_SYSTEM_FOREGROUND,
@@ -136,9 +171,16 @@ pub fn attach(hwnd: HWND, display: &str) {
     place(hwnd);
 }
 
-fn enforced_ex_style(ex: u32) -> u32 {
-    let on = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-    (ex | on.0) & !WS_EX_APPWINDOW.0
+fn enforced_ex_style(ex: u32, clickable: bool) -> u32 {
+    let on = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    let ignore = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    let ex = (ex | on.0) & !WS_EX_APPWINDOW.0;
+    // Together these let clicks fall through. Tao also sets and clears them as one.
+    if clickable {
+        ex & !ignore.0
+    } else {
+        ex | ignore.0
+    }
 }
 
 fn place(hwnd: HWND) {
@@ -272,7 +314,7 @@ unsafe extern "system" fn subclass(
         }
         WM_STYLECHANGING if wp.0 as i32 == GWL_EXSTYLE.0 => {
             let style = &mut *(lp.0 as *mut STYLESTRUCT);
-            style.styleNew = enforced_ex_style(style.styleNew);
+            style.styleNew = enforced_ex_style(style.styleNew, CLICKABLE.load(Ordering::Relaxed));
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_SYSCOMMAND if matches!((wp.0 & 0xFFF0) as u32, SC_MINIMIZE | SC_CLOSE) => {
@@ -280,6 +322,10 @@ unsafe extern "system" fn subclass(
         }
         MSG_PLACE => {
             place(hwnd);
+            return LRESULT(0);
+        }
+        MSG_CLICKABLE => {
+            refresh_style(hwnd);
             return LRESULT(0);
         }
         WM_TIMER if wp.0 == TIMER_PLACE => {
@@ -337,7 +383,7 @@ mod tests {
 
     #[test]
     fn style_is_click_through_and_hidden_from_alt_tab() {
-        let ex = enforced_ex_style(WS_EX_APPWINDOW.0);
+        let ex = enforced_ex_style(WS_EX_APPWINDOW.0, false);
         assert_eq!(ex & WS_EX_APPWINDOW.0, 0);
         for s in [
             WS_EX_TRANSPARENT,
@@ -347,5 +393,8 @@ mod tests {
         ] {
             assert_ne!(ex & s.0, 0);
         }
+        let clickable = enforced_ex_style(ex, true);
+        assert_eq!(clickable, ex & !(WS_EX_LAYERED | WS_EX_TRANSPARENT).0);
+        assert_eq!(enforced_ex_style(clickable, false), ex);
     }
 }

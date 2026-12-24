@@ -1,0 +1,62 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { margin: 0; background: transparent; overflow: hidden; }
+body { color: var(--text); font: 400 14px/1.35 "DM Sans", system-ui, sans-serif; cursor: default; user-select: none; -webkit-user-select: none; }
+
+#panel { padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+#add { padding: 2px 2px 6px; }
+#task {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  user-select: text;
+  -webkit-user-select: text;
+}
+#task::placeholder { color: var(--muted); }
+.to { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0; color: var(--muted); font-size: 13px; }
+select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  background-color: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+}
+button.row:hover:enabled, button.row:focus-visible { background: var(--tint); }
+.row:disabled { color: var(--muted); }
+.row small { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.row span { overflow: hidden; text-overflow: ellipsis; }
+
+/* The tick sits in a gutter of its own, so names line up. */
+.check::before { content: ""; flex: none; width: 5px; height: 10px; margin: -3px 3px 0 2px; border: solid transparent; border-width: 0 1.8px 1.8px 0; transform: rotate(42deg); }
+.check[aria-pressed="true"]::before { border-color: var(--accent); }
+
+.status { margin: 0; padding: 4px 10px 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.status button { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; }
+.status.bad { color: var(--danger); }
+hr { height: 1px; margin: 6px 10px; border: 0; background: var(--line); }

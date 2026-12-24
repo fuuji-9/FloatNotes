@@ -1,0 +1,10 @@
+# Merged over Tauri.toml when building on a Mac.
+[bundle]
+targets = ["app", "dmg"]
+category = "Productivity"
+
+[bundle.macOS]
+# The settings page uses light-dark(), which arrived with Safari 17.5.
+minimumSystemVersion = "14.5"
+# Ad-hoc signature: enough to run on Apple silicon, but not notarized.
+signingIdentity = "-"
