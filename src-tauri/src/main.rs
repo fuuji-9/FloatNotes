@@ -474,7 +474,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         // on Windows. A right-click opens the menu on both.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
-            if !matches!(event, TrayIconEvent::Move { .. }) {
+            if matches!(event, TrayIconEvent::Click { .. }) {
                 panel::log(&format!("tray {event:?}"));
             }
             let TrayIconEvent::Click {

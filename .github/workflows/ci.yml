@@ -91,7 +91,7 @@ jobs:
             [ ${fails:-0} -lt 3 ] || break 2
             rm -rf "$HOME/Library/Application Support/com.fuuji9.textwidget" /tmp/app-err.txt
             /tmp/diagnose "src-tauri/target/release/bundle/macos/Float Notes.app" /tmp $mode $i 2>&1 > /tmp/o.txt || true; grep "TEST\|RESULT\|error" /tmp/o.txt; grep -q RESULT /tmp/o.txt || fails=$((${fails:-0}+1))
-            grep -v "tray" /tmp/app-err.txt | tail -25 || true
+            cut -c1-60 /tmp/app-err.txt | tail -45 || true
             pkill -f "Float Notes.app" || true
             sleep 2
           done; done

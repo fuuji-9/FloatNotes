@@ -87,7 +87,9 @@ screenshot("note")
 
 // The one to-do item is in the middle of the screen.
 func mouse(_ type: CGEventType, _ at: CGPoint, then pause: Double) {
-    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap)
+    let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!
+    e.flags = []
+    e.post(tap: .cghidEventTap)
     RunLoop.current.run(until: Date().addingTimeInterval(pause))
 }
 func click(_ at: CGPoint) {
@@ -129,6 +131,7 @@ func type(_ text: String, key: CGKeyCode = 0) {
             let units = Array(text.utf16)
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         }
+        event.flags = []
         event.post(tap: .cghidEventTap)
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
@@ -167,3 +170,8 @@ for down in [true, false] {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
 }
 RunLoop.current.run(until: Date().addingTimeInterval(1))
+let release = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: false)!
+release.flags = []
+release.post(tap: .cghidEventTap)
+RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+print("TEST flags=\(CGEventSource.flagsState(.combinedSessionState).rawValue)")
