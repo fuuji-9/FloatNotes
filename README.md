@@ -19,9 +19,6 @@ takes them back. Right-click the tray icon to add a note, show or hide notes, op
 or the days left until a date you pick. They can be typed too: `{time}`, `{day}`,
 `{date}` and `{countdown 2027-03-01}`.
 
-**Bring to front** lifts your notes over every window, so you can read them and check
-things off without clearing the desktop. Click beside them or press Escape to put
-them back, or hold the shortcut down for a quick look.
 
 A layout is a complete set of notes with its own text, styles and positions. Keep
 as many as you like, switch between them in the editor or the tray menu, and start
@@ -31,16 +28,15 @@ with the app and every font installed on the computer.
 | Shortcut | What it does |
 | --- | --- |
 | Ctrl+Alt+T | Add a to-do from any app |
-| Ctrl+Alt+P | Bring your notes to the front from any app |
 | Ctrl+Alt+N | Open Float Notes from any app |
 | Ctrl+Alt+H | Show or hide your notes from any app |
 | Ctrl+N, Ctrl+Z, Ctrl+Shift+Z, Ctrl+W | New note, undo, redo and close, in the editor |
 
-The first four can be changed or turned off in Settings.
+The first three can be changed or turned off in Settings.
 
 On a Mac the icon is in the menu bar. Click it to write a to-do (Enter adds it),
 clear checked to-dos, or do anything the tray menu does. The
-shortcuts use Control+Option for the first four and Command for the rest.
+shortcuts use Control+Option for the first three and Command for the rest.
 
 ## Install
 
@@ -88,7 +84,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 | `src-tauri/src/settings.rs` | Settings model, defaults, limits, load/save |
 | `index.html`, `src/main.ts` | The overlay |
 | `settings.html`, `src/settings.ts` | The editor and settings window |
-| `src-tauri/src/peek.rs` | Bringing notes in front of other windows |
 | `src-tauri/src/wallpaper.rs` | Reads the desktop picture for the preview |
 | `src/live.ts` | The time, date and countdowns in notes |
 | `src/render.ts`, `src/notes.css` | How notes are drawn, shared by the overlay and the preview |

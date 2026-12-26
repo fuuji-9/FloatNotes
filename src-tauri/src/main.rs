@@ -8,7 +8,6 @@ mod fonts;
 #[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod panel;
-mod peek;
 mod settings;
 mod wallpaper;
 
@@ -197,8 +196,6 @@ fn undo_clear(app: AppHandle) {
 fn tray_item(app: AppHandle, id: String) {
     if matches!(id.as_str(), "edit" | "new" | "new-todo" | "settings") {
         panel::close(&app);
-    } else if id == "peek" {
-        panel::dismiss(&app);
     }
     on_tray_item(&app, &id);
 }
@@ -247,30 +244,23 @@ fn toggle_hidden(app: &AppHandle) {
 
 /// Replace the shortcuts that work in any app, or with None, switch them off.
 fn register_shortcuts(app: &AppHandle, keys: Option<&Keys>) {
-    type Action = fn(&AppHandle, ShortcutState);
-    fn on_press(state: ShortcutState, act: impl FnOnce()) {
-        if state == ShortcutState::Pressed {
-            act();
-        }
-    }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     let mut taken = Vec::new();
     if let Some(keys) = keys {
-        let actions: [(&String, Action); 4] = [
-            (&keys.add, |app, s| on_press(s, || panel::toggle(app))),
-            (&keys.peek, peek::on_shortcut),
-            (&keys.edit, |app, s| {
-                on_press(s, || open_settings(app, None))
-            }),
-            (&keys.toggle, |app, s| on_press(s, || toggle_hidden(app))),
+        let actions: [(&String, fn(&AppHandle)); 3] = [
+            (&keys.add, panel::toggle),
+            (&keys.edit, |app| open_settings(app, None)),
+            (&keys.toggle, toggle_hidden),
         ];
         for (key, act) in actions {
             if key.is_empty() {
                 continue;
             }
             let added = shortcuts.on_shortcut(key.as_str(), move |app, _, event| {
-                act(app, event.state);
+                if event.state == ShortcutState::Pressed {
+                    act(app);
+                }
             });
             if let Err(e) = added {
                 eprintln!("could not register {key}: {e}");
@@ -290,11 +280,6 @@ fn pause_shortcuts(app: AppHandle, paused: bool) {
         (s.doc.shortcuts, s.doc.keys.clone())
     };
     register_shortcuts(&app, (on && !paused).then_some(&keys));
-}
-
-#[tauri::command]
-fn end_peek(app: AppHandle) {
-    peek::end(&app);
 }
 
 /// The overlay's page says what the date is, as it knows the local time.
@@ -386,13 +371,6 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
         None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        "peek",
-        "Bring to front",
-        true,
-        hint(doc, &doc.keys.peek),
-    )?)?;
     menu.append(&CheckMenuItem::with_id(
         app,
         "toggle",
@@ -493,7 +471,6 @@ fn on_tray_item(app: &AppHandle, id: &str) {
             open_settings(app, added.ok());
         }
         "toggle" => toggle_hidden(app),
-        "peek" => peek::start(app),
         "settings" => open_settings(app, Some("settings".into())),
         "quit" => app.exit(0),
         _ => {
@@ -579,7 +556,6 @@ fn main() {
             fit_panel,
             close_panel,
             pause_shortcuts,
-            end_peek,
             start_day,
             wallpaper,
             list_fonts,

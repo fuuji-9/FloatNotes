@@ -45,7 +45,7 @@ export type ThemeMode = "system" | "light" | "dark";
 export type Layout = { id: string; name: string; notes: Note[] };
 
 /** Shortcuts that work in any app, such as "Ctrl+Alt+N". Empty for none. */
-export type Keys = { add: string; peek: string; edit: string; toggle: string };
+export type Keys = { add: string; edit: string; toggle: string };
 
 /** Mirrors `Doc` in src-tauri/src/settings.rs. */
 export type Doc = {

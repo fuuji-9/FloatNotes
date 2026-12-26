@@ -170,13 +170,6 @@ pub fn close(app: &AppHandle) {
 /// Close, and give the keyboard back to the app that had it.
 pub fn dismiss(app: &AppHandle) {
     close(app);
-    give_back_keyboard(app);
-}
-
-/// Have macOS return to the app that was in front, unless the editor is open.
-pub fn give_back_keyboard(app: &AppHandle) {
-    #[cfg(windows)]
-    let _ = app;
     #[cfg(target_os = "macos")]
     if app.get_webview_window("settings").is_none() {
         let _ = app.hide();

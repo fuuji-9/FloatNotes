@@ -172,48 +172,6 @@ pub fn wallpaper() -> Option<std::path::PathBuf> {
     Some(path.to_string().into())
 }
 
-/// Lift the notes above every window, or put them back on the desktop. Safe to call
-/// from any thread.
-pub fn set_front(front: bool) {
-    if let Some(app) = APP.get() {
-        let _ = app.run_on_main_thread(move || {
-            OVERLAY.with_borrow(|overlay| {
-                if let Some(ns) = overlay {
-                    set_layer(ns, front);
-                    if front {
-                        unsafe { ns.orderFrontRegardless() };
-                    }
-                }
-            });
-        });
-    }
-}
-
-fn set_layer(ns: &NSWindow, front: bool) {
-    let level = |key| unsafe { CGWindowLevelForKey(key) } as isize;
-    // Over an app that fills the screen when in front, and otherwise staying put
-    // through Mission Control and Show Desktop.
-    let (level, extra) = if front {
-        (
-            level(CGWindowLevelKey::PopUpMenuWindowLevelKey) - 1,
-            NSWindowCollectionBehavior::FullScreenAuxiliary,
-        )
-    } else {
-        (
-            level(CGWindowLevelKey::DesktopIconWindowLevelKey) + 1,
-            NSWindowCollectionBehavior::Stationary,
-        )
-    };
-    ns.setLevel(level);
-    unsafe {
-        ns.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::IgnoresCycle
-                | extra,
-        );
-    }
-}
-
 /// Take over the window and show it. Must be called on the main thread.
 pub fn attach(window: &WebviewWindow, display: &str) -> tauri::Result<()> {
     let _ = APP.set(window.app_handle().clone());
@@ -224,10 +182,18 @@ pub fn attach(window: &WebviewWindow, display: &str) -> tauri::Result<()> {
     let Some(ns) = (unsafe { Retained::retain(ptr) }) else {
         return Ok(());
     };
-    set_layer(&ns, false);
+    let icons = unsafe { CGWindowLevelForKey(CGWindowLevelKey::DesktopIconWindowLevelKey) };
+    ns.setLevel(icons as isize + 1);
     ns.setIgnoresMouseEvents(true);
-    // Cmd+H in the settings window must not take the note with it.
-    unsafe { ns.setCanHide(false) };
+    unsafe {
+        ns.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        // Cmd+H in the settings window must not take the note with it.
+        ns.setCanHide(false);
+    }
     OVERLAY.set(Some(ns.clone()));
     place();
     watch_screens();

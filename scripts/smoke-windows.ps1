@@ -13,7 +13,6 @@ public static class Mouse {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
-    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
@@ -91,15 +90,6 @@ try {
     Wait-For "one click ticks the item" { (Get-Content $store -Raw -Encoding utf8).Contains($ticked) }
     if ([Mouse]::GetForegroundWindow() -ne $before) { throw "the click took focus from another window" }
     Write-Host "ok: the click did not take focus"
-
-    # Ctrl+Alt+P, where 2 means letting go.
-    foreach ($key in 0x11, 0x12, 0x50) { [Mouse]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
-    foreach ($key in 0x50, 0x12, 0x11) { [Mouse]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
-    [Mouse]::SetCursorPos($x, $beside) | Out-Null
-    Wait-For "the shortcut brings the notes to the front" { [Mouse]::Owner($x, $beside) -eq $app.Id }
-    [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-    Wait-For "a click beside them puts them back" { [Mouse]::Owner($x, $beside) -ne $app.Id }
 } catch {
     Write-Host "app $($app.Id) running: $(-not $app.HasExited)"
     [Mouse]::Dump($x, $y)

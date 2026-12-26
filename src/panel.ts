@@ -53,7 +53,6 @@ function drawKeys() {
   const name = (combo: string) => (doc.shortcuts ? keyNames(combo, mac).join(mac ? "" : "+") : "");
   el("edit-key").textContent = name(doc.keys.edit);
   el("toggle-key").textContent = name(doc.keys.toggle);
-  el("peek-key").textContent = name(doc.keys.peek);
   const add = name(doc.keys.add);
   input.placeholder = add ? `Add a to-do (${add})` : "Add a to-do";
 }

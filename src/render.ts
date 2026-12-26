@@ -9,11 +9,6 @@ export function rgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-export function isDark(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
-  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 110;
-}
-
 /** The parts of a style that say what the letters look like, at any size. */
 export function fontStyle(note: Pick<Note, "fontFamily" | "fontWeight" | "italic">): Partial<CSSStyleDeclaration> {
   return {

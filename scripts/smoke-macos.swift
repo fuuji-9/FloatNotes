@@ -169,20 +169,6 @@ func shortcut(_ key: CGKeyCode) {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
 }
-let frontLevel = panelLevel - 1
-func isInFront() -> Bool? { windows().contains { $0.layer == frontLevel } ? true : nil }
-func isBack() -> Bool? { windows().contains { $0.layer == noteLevel } ? true : nil }
-shortcut(35)
-_ = waitFor("Control+Option+P to bring the notes to the front") { isInFront() }
-screenshot("front")
-click(beside)
-_ = waitFor("a click beside the notes to put them back") { isBack() }
-shortcut(35)
-_ = waitFor("the notes to come to the front again") { isInFront() }
-RunLoop.current.run(until: Date().addingTimeInterval(1))
-type("", key: 53)
-_ = waitFor("Escape to put the notes back") { isBack() }
-check(true, "notes come to the front and go back")
 shortcut(17)
 _ = waitFor("Control+Option+T to open the panel") { panel() }
 RunLoop.current.run(until: Date().addingTimeInterval(1))

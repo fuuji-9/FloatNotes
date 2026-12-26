@@ -18,8 +18,3 @@ body {
   pointer-events: auto;
   cursor: pointer;
 }
-
-/* In front of other windows: dim them, so that notes made for a wallpaper can be
-   read, and take clicks anywhere. */
-.peeking #overlay-root { pointer-events: auto; background: rgba(18, 14, 28, 0.66); }
-.peeking #overlay-root.light { background: rgba(244, 242, 247, 0.8); }

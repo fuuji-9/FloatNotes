@@ -123,7 +123,6 @@ pub struct Layout {
 #[serde(rename_all = "camelCase", default)]
 pub struct Keys {
     pub add: String,
-    pub peek: String,
     pub edit: String,
     pub toggle: String,
 }
@@ -132,7 +131,6 @@ impl Default for Keys {
     fn default() -> Self {
         Self {
             add: "Ctrl+Alt+T".into(),
-            peek: "Ctrl+Alt+P".into(),
             edit: "Ctrl+Alt+N".into(),
             toggle: "Ctrl+Alt+H".into(),
         }
@@ -144,7 +142,6 @@ impl Keys {
         let d = Keys::default();
         for (key, fallback) in [
             (&mut self.add, d.add),
-            (&mut self.peek, d.peek),
             (&mut self.edit, d.edit),
             (&mut self.toggle, d.toggle),
         ] {
@@ -902,10 +899,9 @@ mod tests {
     #[test]
     fn shortcuts_that_make_no_sense_go_back_to_normal() {
         let doc = Doc::from_saved(&json!({
-            "keys": { "add": "Cmd+Shift+Space", "peek": "Ctrl+Banana", "edit": "" }
+            "keys": { "add": "Cmd+Shift+Space", "edit": "", "toggle": "Ctrl+Banana" }
         }));
         assert_eq!(doc.keys.add, "Cmd+Shift+Space");
-        assert_eq!(doc.keys.peek, "Ctrl+Alt+P");
         assert_eq!(doc.keys.edit, "");
         assert_eq!(doc.keys.toggle, "Ctrl+Alt+H");
     }

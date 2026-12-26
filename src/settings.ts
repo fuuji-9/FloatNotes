@@ -22,7 +22,7 @@ import {
 import { celebrate } from "./celebrate";
 import { resized, templateNames, templateNotes } from "./layouts";
 import { everyMinute, fillIn, isLive, isoDay } from "./live";
-import { fontStyle, HELD_AT, HORIZONTAL, isDark, renderNotes, rgba, VERTICAL } from "./render";
+import { fontStyle, HELD_AT, HORIZONTAL, renderNotes, rgba, VERTICAL } from "./render";
 import { addBoxes, drawTick, hasDone, hasTasks, isFinished, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, title as titleOf } from "./tasks";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -247,6 +247,11 @@ function deleteLayout(layout: Layout) {
 }
 
 const THUMB_WIDTH = 232;
+
+function isDark(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16);
+  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 110;
+}
 
 /** A small picture of a set of notes, as a button. */
 function thumbnail(notes: Note[]): HTMLButtonElement {
@@ -1137,12 +1142,11 @@ function keyCaps(combo: string): HTMLElement[] {
 
 const GLOBAL_KEYS: [keyof Keys, string][] = [
   ["add", "Add a to-do"],
-  ["peek", "Bring notes to the front (hold for a quick look)"],
   ["edit", "Open Float Notes"],
   ["toggle", "Show or hide your notes"],
 ];
 /** The same as in src-tauri/src/settings.rs. */
-const ORIGINAL_KEYS: Keys = { add: "Ctrl+Alt+T", peek: "Ctrl+Alt+P", edit: "Ctrl+Alt+N", toggle: "Ctrl+Alt+H" };
+const ORIGINAL_KEYS: Keys = { add: "Ctrl+Alt+T", edit: "Ctrl+Alt+N", toggle: "Ctrl+Alt+H" };
 
 /** Which shortcut is waiting for new keys. */
 let recording: keyof Keys | null = null;
@@ -1219,7 +1223,7 @@ function keyProblem(combo: string, id: keyof Keys): string | null {
   if (/^(Shift\+)?(?!F\d)[^+]+$/.test(combo)) return `Add ${isMac() ? "⌃, ⌥ or ⌘" : "Ctrl or Alt"} to that.`;
   if (new RegExp(`^${isMac() ? "Cmd" : "Ctrl"}\\+(?!Space|F\\d)`).test(combo)) return "Other apps use that one a lot. Add another key to it.";
   const other = GLOBAL_KEYS.find(([k]) => k !== id && doc.keys[k] === combo);
-  return other ? `That one is already used for "${other[1].replace(/ \(.*/, "")}".` : null;
+  return other ? `That one is already used for "${other[1]}".` : null;
 }
 
 async function setKeys(keys: Keys) {
