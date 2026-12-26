@@ -1,0 +1,63 @@
+/* How notes look, shared by the overlay and the preview. */
+.spot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.text-widget {
+  flex: none;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Keep letterforms the same at every size (DM Sans and Bricolage have an optical axis). */
+  font-variation-settings: "opsz" 14;
+}
+
+/* Placed by hand: held at one point, and growing away from it. */
+.text-widget.free { position: absolute; width: max-content; }
+
+/* Line spacing goes between lines only. Without this, half of it would also sit
+   above the first line and below the last, padding out the card. */
+.text-widget::before,
+.text-widget::after {
+  content: "";
+  display: table;
+}
+.text-widget::before { margin-bottom: var(--trim); }
+.text-widget::after { margin-top: var(--trim); }
+
+/* To-do items */
+.task {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: flex-start;
+  gap: 0.45em;
+  max-width: 100%;
+  text-align: inherit;
+}
+.task > span { min-width: 0; }
+.task > i {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.82em;
+  height: 0.82em;
+  /* Centred on the first line, whatever the line height. */
+  margin-top: calc((1lh - 0.82em) / 2);
+  border: max(1px, 0.075em) solid currentColor;
+  border-radius: 0.2em;
+  box-shadow: var(--note-shadow);
+}
+.task svg { display: block; width: 100%; height: 100%; }
+.task path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.task.fresh path { stroke-dasharray: 11; animation: draw-tick 0.28s ease-out; }
+@keyframes draw-tick { from { stroke-dashoffset: 11; } }
+@media (prefers-reduced-motion: reduce) {
+  .task.fresh path { animation: none; }
+}
+/* Faded with colour rather than opacity or filters, which leave stray marks behind
+   on a see-through window on macOS. */
+.task[aria-checked="true"] { color: color-mix(in srgb, currentColor 58%, transparent); }
+.task[aria-checked="true"] > span { text-decoration: line-through; text-decoration-thickness: 0.06em; }
