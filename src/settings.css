@@ -81,7 +81,7 @@ main { min-width: 0; min-height: 0; }
 .banner button, .toast button { border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
 .work { grid-row: 2; display: flex; flex-direction: column; min-height: 0; padding: 14px 20px 20px; gap: 12px; }
 .bar { display: flex; align-items: center; gap: 6px; }
-.hint { flex: 1; color: var(--muted); font-size: 13px; padding-left: 6px; }
+.hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; padding-left: 6px; }
 .quiet { border: 0; background: none; border-radius: 6px; padding: 6px 10px; }
 .quiet:hover:enabled { background: var(--tint); }
 .danger { color: var(--danger); }
@@ -370,6 +370,10 @@ kbd { font: 500 12.5px/1 "DM Sans", system-ui, sans-serif; padding: 4px 7px; bor
 .error { background: light-dark(#a8233b, #ffb3bb); color: light-dark(#fff, #3b0610); bottom: 76px; }
 .error:empty { display: none; }
 
+@media (max-width: 1090px) {
+  /* No room for both switches. The eye in the list of notes does the same as this one. */
+  .note-actions:has(#daily-row:not([hidden])) .switch:first-child { display: none; }
+}
 @media (max-width: 1000px) {
   body { grid-template-columns: 184px minmax(0, 1fr); }
   #page-notes { grid-template-columns: minmax(0, 1fr) 284px; }
@@ -377,8 +381,6 @@ kbd { font: 500 12.5px/1 "DM Sans", system-ui, sans-serif; padding: 4px 7px; bor
   .inspector { padding: 0 14px; }
   .hint { visibility: hidden; }
   .grid9 { grid-template-columns: repeat(3, 26px); }
-  /* No room for both switches. The eye in the list of notes does the same as this one. */
-  .note-actions:has(#daily-row:not([hidden])) .switch:first-child { display: none; }
 }
 @media (max-height: 700px) {
   #text { height: 76px; }
