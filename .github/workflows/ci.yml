@@ -139,6 +139,14 @@ jobs:
           hdiutil attach -nobrowse -mountpoint /tmp/dmg releases/v*/*.dmg
           cp -R "/tmp/dmg/Float Notes.app" app/
           swift scripts/smoke-macos.swift "app/Float Notes.app" shots
+      - name: "Temporary: print the editor's screenshot"
+        if: always()
+        run: |
+          for f in settings failed; do
+            [ -f shots/$f.png ] || continue
+            sips -s format jpeg -s formatOptions 50 -Z 900 shots/$f.png --out small.jpg >/dev/null
+            echo "SHOT $f"; base64 -b 4000 -i small.jpg; echo "END"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

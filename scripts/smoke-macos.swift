@@ -20,6 +20,19 @@ func app() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first
 }
 
+/// Every menu bar icon by window number. Since macOS 26 they belong to the system
+/// instead of the app, so ours is the one that appears when the app starts.
+func menuBarIcons() -> [Int: CGRect] {
+    let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    let level = Int(CGWindowLevelForKey(.statusWindow))
+    var icons: [Int: CGRect] = [:]
+    for window in all where window[kCGWindowLayer as String] as? Int == level {
+        let bounds = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary)!
+        if bounds.width < 100 { icons[window[kCGWindowNumber as String] as! Int] = bounds }
+    }
+    return icons
+}
+
 func windows() -> [Win] {
     guard let pid = app()?.processIdentifier else { return [] }
     let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
@@ -66,6 +79,7 @@ if !FileManager.default.fileExists(atPath: store.path) {
     try! #"{"doc":{"notes":[{"text":"☐ Tick me","fontSize":90,"textAlign":"center","verticalAlign":"center"}]}}"#.write(to: store, atomically: true, encoding: .utf8)
 }
 
+let othersIcons = Set(menuBarIcons().keys)
 run("/usr/bin/open", appPath)
 let note = waitFor("the note") { windows().first { $0.layer == noteLevel } }
 check(true, "the note sits just above the desktop icons")
@@ -130,15 +144,16 @@ func type(_ text: String, key: CGKeyCode = 0) {
 }
 
 // The panel under the menu bar icon.
-let icon = waitFor("the menu bar icon") { windows().first { $0.layer == Int(CGWindowLevelForKey(.statusWindow)) && $0.bounds.width < 100 } }
+let icon = waitFor("the menu bar icon") { menuBarIcons().first { !othersIcons.contains($0.key) }?.value }
+print("menu bar icon: \(icon), all: \(menuBarIcons())")
 let panelLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
 func panel() -> Win? { windows().first { $0.layer == panelLevel } }
-func clickIcon() { click(CGPoint(x: icon.bounds.midX, y: icon.bounds.midY)) }
+func clickIcon() { click(CGPoint(x: icon.midX, y: icon.midY)) }
 clickIcon()
 _ = waitFor("the panel to open") { panel() }
 RunLoop.current.run(until: Date().addingTimeInterval(2))
 let open = panel()!.bounds
-check(open.minY >= icon.bounds.maxY && open.minY < icon.bounds.maxY + 40 && open.maxX <= screen.frame.maxX, "the panel hangs from the icon: \(open) under \(icon.bounds)")
+check(open.minY >= icon.maxY && open.minY < icon.maxY + 40 && open.maxX <= screen.frame.maxX, "the panel hangs from the icon: \(open) under \(icon)")
 for character in "Typed here" { type(String(character)) }
 screenshot("panel")
 type("", key: 36)
