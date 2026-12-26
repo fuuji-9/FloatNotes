@@ -123,6 +123,7 @@ func type(_ text: String, key: CGKeyCode = 0) {
             let units = Array(text.utf16)
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         }
+        event.flags = []
         event.post(tap: .cghidEventTap)
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
@@ -160,11 +161,16 @@ clickIcon()
 _ = waitFor("a second click on the icon to close the panel") { panel() == nil ? true : nil }
 check(true, "clicking the icon opens and closes the panel")
 
-// The shortcuts that work in any app, with Control and Option held.
+// The shortcuts that work in any app, pressed like a hand would: Control and Option
+// go down first and come up last. Flags on the letter alone stay held afterwards.
 func shortcut(_ key: CGKeyCode) {
-    for down in [true, false] {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
-        event.flags = [.maskControl, .maskAlternate]
+    let control: CGEventFlags = .maskControl, both: CGEventFlags = [.maskControl, .maskAlternate]
+    let steps: [(CGKeyCode, Bool, CGEventFlags)] = [
+        (59, true, control), (58, true, both), (key, true, both), (key, false, both), (58, false, control), (59, false, []),
+    ]
+    for (code, down, flags) in steps {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
+        event.flags = flags
         event.post(tap: .cghidEventTap)
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
@@ -179,10 +185,17 @@ type("", key: 53)
 _ = waitFor("Escape to close the panel again") { panel() == nil ? true : nil }
 check(true, "a shortcut opens the panel from any app")
 
+// The preview in the editor should show the same picture as the desktop around it.
+let pictures = URL(fileURLWithPath: "/System/Library/Desktop Pictures")
+let picture = (try? FileManager.default.contentsOfDirectory(at: pictures, includingPropertiesForKeys: nil))?
+    .first { $0.pathExtension == "heic" }
+print("wallpaper: \(picture?.path ?? "none")")
+if let picture { try? NSWorkspace.shared.setDesktopImageURL(picture, for: screen) }
 run("/usr/bin/open", appPath)
 _ = waitFor("settings after opening the app again") { windows().first { $0.layer == 0 && $0.bounds.width > 300 } }
 check(windows().filter { $0.layer == noteLevel }.count == 1, "opening the app again shows settings, not a second note")
 check(app()!.activationPolicy == .accessory, "still no Dock icon with settings open")
+RunLoop.current.run(until: Date().addingTimeInterval(4))
 screenshot("settings")
 
 app()!.hide()
