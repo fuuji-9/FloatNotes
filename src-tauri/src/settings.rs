@@ -5,6 +5,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use tauri::{AppHandle, Runtime};
+use tauri_plugin_global_shortcut::Shortcut;
 use tauri_plugin_store::StoreExt;
 
 const STORE_FILE: &str = ".widget-settings.json";
@@ -36,6 +37,15 @@ pub struct Note {
     /// How lines sit within the note: "auto" follows `text_align`, which also
     /// decides which side of the screen the note is on.
     pub line_align: String,
+    /// Placed by hand at `x` and `y`, rather than in the spot that `text_align` and
+    /// `vertical_align` name. Those then say which side of the note is held at that
+    /// point, and so which way it grows.
+    pub free: bool,
+    /// Fractions of the screen's size.
+    pub x: f64,
+    pub y: f64,
+    /// Untick every item when a new day starts.
+    pub daily: bool,
     /// Distance from the edges of the screen, in px.
     pub padding: f64,
     /// Widest the note may get, as a percentage of the screen.
@@ -75,6 +85,10 @@ impl Default for Note {
             text_align: "left".into(),
             vertical_align: "flex-start".into(),
             line_align: "auto".into(),
+            free: false,
+            x: 0.5,
+            y: 0.5,
+            daily: false,
             padding: 40.0,
             max_width: 100.0,
             card: false,
@@ -104,6 +118,44 @@ pub struct Layout {
     pub notes: Vec<Note>,
 }
 
+/// Shortcuts that work in any app, such as "Ctrl+Alt+N". Empty for none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Keys {
+    pub add: String,
+    pub peek: String,
+    pub edit: String,
+    pub toggle: String,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Self {
+            add: "Ctrl+Alt+T".into(),
+            peek: "Ctrl+Alt+P".into(),
+            edit: "Ctrl+Alt+N".into(),
+            toggle: "Ctrl+Alt+H".into(),
+        }
+    }
+}
+
+impl Keys {
+    fn sanitized(mut self) -> Self {
+        let d = Keys::default();
+        for (key, fallback) in [
+            (&mut self.add, d.add),
+            (&mut self.peek, d.peek),
+            (&mut self.edit, d.edit),
+            (&mut self.toggle, d.toggle),
+        ] {
+            if !key.is_empty() && key.parse::<Shortcut>().is_err() {
+                *key = fallback;
+            }
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Doc {
@@ -120,6 +172,11 @@ pub struct Doc {
     pub display: String,
     pub theme: String,
     pub shortcuts: bool,
+    pub keys: Keys,
+    /// Sparks when an item is ticked.
+    pub celebrate: bool,
+    /// The local date when daily lists were last unticked, as 2026-12-26.
+    pub day: String,
 }
 
 impl Default for Doc {
@@ -132,6 +189,9 @@ impl Default for Doc {
             display: "primary".into(),
             theme: "system".into(),
             shortcuts: true,
+            keys: Keys::default(),
+            celebrate: true,
+            day: String::new(),
         }
     }
 }
@@ -197,6 +257,8 @@ impl Note {
         clamp(&mut self.font_size, 8.0, 1000.0, d.font_size);
         clamp(&mut self.letter_spacing, -25.0, 100.0, d.letter_spacing);
         clamp(&mut self.line_height, 0.7, 3.0, d.line_height);
+        clamp(&mut self.x, 0.0, 1.0, d.x);
+        clamp(&mut self.y, 0.0, 1.0, d.y);
         clamp(&mut self.padding, 0.0, 1000.0, d.padding);
         clamp(&mut self.max_width, 10.0, 100.0, d.max_width);
         clamp(&mut self.card_opacity, 0.0, 1.0, d.card_opacity);
@@ -254,13 +316,40 @@ impl Note {
             .map(|l| l.trim_start_matches([TASK_OPEN, TASK_DONE]).trim())
             .find(|l| !l.is_empty())
             .unwrap_or("Empty note");
+        let line = name_live_parts(line);
         if line.chars().count() > 32 {
             let short: String = line.chars().take(31).collect();
             format!("{}…", short.trim_end())
         } else {
-            line.into()
+            line
         }
     }
+}
+
+/// Menus say what a live part such as "{time}" is instead of showing its code. Keep
+/// in step with src/live.ts.
+fn name_live_parts(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('}').map_or(0, |at| at + 1);
+        let name = match &rest[..end] {
+            "{time}" => "Time",
+            "{day}" => "Day",
+            "{date}" => "Date",
+            part if part.starts_with("{countdown ") => "Countdown",
+            _ => {
+                out.push('{');
+                rest = &rest[1..];
+                continue;
+            }
+        };
+        out.push_str(name);
+        rest = &rest[end..];
+    }
+    out + rest
 }
 
 fn objects(list: &Value) -> impl Iterator<Item = &Value> {
@@ -315,6 +404,7 @@ impl Doc {
     /// Valid values everywhere, unique ids, and `layouts` in step with `notes`.
     pub fn sanitized(mut self) -> Self {
         one_of(&mut self.theme, &["system", "light", "dark"], "system");
+        self.keys = self.keys.sanitized();
         self.notes = clean_notes(self.notes);
         self.layouts.truncate(MAX_LAYOUTS);
         if self.layouts.is_empty() {
@@ -390,7 +480,7 @@ impl Doc {
             .find(|(h, v)| {
                 self.notes
                     .iter()
-                    .all(|n| n.text_align != *h || n.vertical_align != *v)
+                    .all(|n| n.free || n.text_align != *h || n.vertical_align != *v)
             })
             .unwrap_or(SPOTS[0]);
         let id = self.free_id();
@@ -460,6 +550,29 @@ impl Doc {
             note.text = lines.join("\n");
         }
         Ok(id)
+    }
+
+    /// Untick the daily lists of every layout if `day` is a new one.
+    pub fn start_day(&mut self, day: &str) {
+        if self.day == day {
+            return;
+        }
+        let first = std::mem::replace(&mut self.day, day.into()).is_empty();
+        if first {
+            return;
+        }
+        let others = self.layouts.iter_mut().flat_map(|l| &mut l.notes);
+        for note in self.notes.iter_mut().chain(others).filter(|n| n.daily) {
+            let lines: Vec<String> = note
+                .text
+                .split('\n')
+                .map(|l| match l.strip_prefix(TASK_DONE) {
+                    Some(rest) => format!("{TASK_OPEN}{rest}"),
+                    None => l.into(),
+                })
+                .collect();
+            note.text = lines.join("\n");
+        }
     }
 
     /// Remove every ticked item and return the text before and after, by note.
@@ -769,6 +882,35 @@ mod tests {
     }
 
     #[test]
+    fn daily_lists_start_fresh_in_every_layout() {
+        let mut doc = Doc::from_saved(&json!({
+            "layout": "a",
+            "notes": [{ "text": "Habits\n☑ Walk", "daily": true }, { "text": "☑ Once" }],
+            "layouts": [{ "id": "a" }, { "id": "b", "notes": [{ "text": "☑ Read", "daily": true }] }]
+        }));
+        // The first day it hears of isn't a new one.
+        doc.start_day("2026-12-26");
+        assert_eq!(doc.notes[0].text, "Habits\n☑ Walk");
+        doc.start_day("2026-12-26");
+        assert_eq!(doc.notes[0].text, "Habits\n☑ Walk");
+        doc.start_day("2026-12-27");
+        assert_eq!(doc.notes[0].text, "Habits\n☐ Walk");
+        assert_eq!(doc.notes[1].text, "☑ Once");
+        assert_eq!(doc.layouts[1].notes[0].text, "☐ Read");
+    }
+
+    #[test]
+    fn shortcuts_that_make_no_sense_go_back_to_normal() {
+        let doc = Doc::from_saved(&json!({
+            "keys": { "add": "Cmd+Shift+Space", "peek": "Ctrl+Banana", "edit": "" }
+        }));
+        assert_eq!(doc.keys.add, "Cmd+Shift+Space");
+        assert_eq!(doc.keys.peek, "Ctrl+Alt+P");
+        assert_eq!(doc.keys.edit, "");
+        assert_eq!(doc.keys.toggle, "Ctrl+Alt+H");
+    }
+
+    #[test]
     fn new_lists_start_with_an_open_item() {
         let mut doc = Doc::first_run();
         let id = doc.add_todo().unwrap();
@@ -785,6 +927,10 @@ mod tests {
             "Buy milk"
         );
         assert_eq!(note(json!({ "text": " \n" })).title(), "Empty note");
+        assert_eq!(
+            note(json!({ "text": "{day} {x} {countdown 2027-03-01} to go {" })).title(),
+            "Day {x} Countdown to go {"
+        );
         assert_eq!(
             note(json!({ "text": "☐ \n☑ Pay rent" })).title(),
             "Pay rent"

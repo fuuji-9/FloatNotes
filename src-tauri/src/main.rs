@@ -8,10 +8,12 @@ mod fonts;
 #[cfg_attr(target_os = "macos", path = "overlay_macos.rs")]
 mod overlay;
 mod panel;
+mod peek;
 mod settings;
+mod wallpaper;
 
 use serde::Serialize;
-use settings::{Cleared, Doc};
+use settings::{Cleared, Doc, Keys};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -22,8 +24,6 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const SHORTCUT_EDIT: &str = "Ctrl+Alt+N";
-const SHORTCUT_TOGGLE: &str = "Ctrl+Alt+H";
 /// More notes than this and the tray menu gets unwieldy.
 const TRAY_NOTES: usize = 10;
 
@@ -33,7 +33,7 @@ struct AppState {
     /// or "settings".
     target: Option<String>,
     /// Shortcuts another app already owns.
-    taken_shortcuts: Vec<&'static str>,
+    taken_shortcuts: Vec<String>,
     /// What the tray menu was last built from, to avoid needless rebuilds.
     tray_key: String,
     /// The last clearing of ticked to-dos, for undoing it.
@@ -55,7 +55,7 @@ struct Snapshot {
     monitors: Vec<overlay::MonitorInfo>,
     /// Size of the overlay in CSS pixels, so the preview can match it.
     screen: Option<Screen>,
-    taken_shortcuts: Vec<&'static str>,
+    taken_shortcuts: Vec<String>,
     autostart: bool,
     version: String,
     platform: &'static str,
@@ -103,7 +103,7 @@ fn apply(app: &AppHandle, doc: Doc) -> Result<(), String> {
         let mut s = lock(&state);
         let changes = (
             s.doc.display != doc.display,
-            s.doc.shortcuts != doc.shortcuts,
+            (s.doc.shortcuts, &s.doc.keys) != (doc.shortcuts, &doc.keys),
         );
         s.doc = doc.clone();
         changes
@@ -112,7 +112,7 @@ fn apply(app: &AppHandle, doc: Doc) -> Result<(), String> {
         overlay::set_display(&doc.display);
     }
     if shortcuts_changed {
-        register_shortcuts(app, doc.shortcuts);
+        register_shortcuts(app, doc.shortcuts.then_some(&doc.keys));
     }
     if let Err(e) = refresh_tray(app) {
         eprintln!("could not update the tray menu: {e}");
@@ -197,6 +197,8 @@ fn undo_clear(app: AppHandle) {
 fn tray_item(app: AppHandle, id: String) {
     if matches!(id.as_str(), "edit" | "new" | "new-todo" | "settings") {
         panel::close(&app);
+    } else if id == "peek" {
+        panel::dismiss(&app);
     }
     on_tray_item(&app, &id);
 }
@@ -243,29 +245,70 @@ fn toggle_hidden(app: &AppHandle) {
     change(app, |doc| doc.hidden = !doc.hidden);
 }
 
-fn register_shortcuts(app: &AppHandle, enabled: bool) {
+/// Replace the shortcuts that work in any app, or with None, switch them off.
+fn register_shortcuts(app: &AppHandle, keys: Option<&Keys>) {
+    type Action = fn(&AppHandle, ShortcutState);
+    fn on_press(state: ShortcutState, act: impl FnOnce()) {
+        if state == ShortcutState::Pressed {
+            act();
+        }
+    }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     let mut taken = Vec::new();
-    if enabled {
-        let edit = shortcuts.on_shortcut(SHORTCUT_EDIT, |app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                open_settings(app, None);
+    if let Some(keys) = keys {
+        let actions: [(&String, Action); 4] = [
+            (&keys.add, |app, s| on_press(s, || panel::toggle(app))),
+            (&keys.peek, peek::on_shortcut),
+            (&keys.edit, |app, s| {
+                on_press(s, || open_settings(app, None))
+            }),
+            (&keys.toggle, |app, s| on_press(s, || toggle_hidden(app))),
+        ];
+        for (key, act) in actions {
+            if key.is_empty() {
+                continue;
             }
-        });
-        let toggle = shortcuts.on_shortcut(SHORTCUT_TOGGLE, |app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                toggle_hidden(app);
-            }
-        });
-        for (name, result) in [(SHORTCUT_EDIT, edit), (SHORTCUT_TOGGLE, toggle)] {
-            if let Err(e) = result {
-                eprintln!("could not register {name}: {e}");
-                taken.push(name);
+            let added = shortcuts.on_shortcut(key.as_str(), move |app, _, event| {
+                act(app, event.state);
+            });
+            if let Err(e) = added {
+                eprintln!("could not register {key}: {e}");
+                taken.push(key.clone());
             }
         }
     }
     lock(&app.state::<Shared>()).taken_shortcuts = taken;
+}
+
+/// While the user is choosing a shortcut, the current ones must not go off.
+#[tauri::command]
+fn pause_shortcuts(app: AppHandle, paused: bool) {
+    let (on, keys) = {
+        let state = app.state::<Shared>();
+        let s = lock(&state);
+        (s.doc.shortcuts, s.doc.keys.clone())
+    };
+    register_shortcuts(&app, (on && !paused).then_some(&keys));
+}
+
+#[tauri::command]
+fn end_peek(app: AppHandle) {
+    peek::end(&app);
+}
+
+/// The overlay's page says what the date is, as it knows the local time.
+#[tauri::command]
+fn start_day(app: AppHandle, day: String) {
+    if lock(&app.state::<Shared>()).doc.day != day {
+        change(&app, |doc| doc.start_day(&day));
+    }
+}
+
+/// The desktop picture, for the preview. See `wallpaper::read` for `asked`.
+#[tauri::command(async)]
+fn wallpaper(app: AppHandle, asked: bool) -> Result<tauri::ipc::Response, String> {
+    wallpaper::read(&app, asked).map(tauri::ipc::Response::new)
 }
 
 /// Open the settings window, optionally at a note id or "settings".
@@ -302,14 +345,16 @@ fn open_settings(app: &AppHandle, target: Option<String>) {
 }
 
 fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
-    let hint = |keys: &'static str| doc.shortcuts.then_some(keys);
+    fn hint<'a>(doc: &Doc, key: &'a str) -> Option<&'a str> {
+        (doc.shortcuts && !key.is_empty()).then_some(key)
+    }
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
         "add-task",
         "Add a to-do",
         true,
-        None::<&str>,
+        hint(doc, &doc.keys.add),
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -324,7 +369,7 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
         "edit",
         "Edit notes",
         true,
-        hint(SHORTCUT_EDIT),
+        hint(doc, &doc.keys.edit),
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -341,13 +386,20 @@ fn tray_menu(app: &AppHandle, doc: &Doc) -> tauri::Result<Menu<tauri::Wry>> {
         None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "peek",
+        "Bring to front",
+        true,
+        hint(doc, &doc.keys.peek),
+    )?)?;
     menu.append(&CheckMenuItem::with_id(
         app,
         "toggle",
         "Show on desktop",
         true,
         !doc.hidden,
-        hint(SHORTCUT_TOGGLE),
+        hint(doc, &doc.keys.toggle),
     )?)?;
     if doc.layouts.len() > 1 {
         let layouts = Submenu::new(app, "Layout", true)?;
@@ -408,8 +460,8 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
             .collect();
         let layouts: Vec<_> = s.doc.layouts.iter().map(|l| (&l.id, &l.name)).collect();
         let key = format!(
-            "{:?}{:?}{:?}{:?}{:?}",
-            s.doc.hidden, s.doc.shortcuts, s.doc.layout, layouts, notes
+            "{:?}{:?}{:?}{:?}{:?}{:?}",
+            s.doc.hidden, s.doc.shortcuts, s.doc.keys, s.doc.layout, layouts, notes
         );
         if key == s.tray_key {
             return Ok(());
@@ -441,6 +493,7 @@ fn on_tray_item(app: &AppHandle, id: &str) {
             open_settings(app, added.ok());
         }
         "toggle" => toggle_hidden(app),
+        "peek" => peek::start(app),
         "settings" => open_settings(app, Some("settings".into())),
         "quit" => app.exit(0),
         _ => {
@@ -525,18 +578,22 @@ fn main() {
             tray_item,
             fit_panel,
             close_panel,
+            pause_shortcuts,
+            end_peek,
+            start_day,
+            wallpaper,
             list_fonts,
             set_autostart,
             close_window
         ])
-        .on_window_event(|window, event| {
-            match (event, window.label()) {
-                (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
-                (WindowEvent::Focused(false), panel::LABEL) => {
-                    panel::lost_focus(window.app_handle())
-                }
-                _ => {}
+        .on_window_event(|window, event| match (event, window.label()) {
+            (WindowEvent::CloseRequested { api, .. }, "main") => api.prevent_close(),
+            (WindowEvent::Focused(false), panel::LABEL) => panel::lost_focus(window.app_handle()),
+            // It may have closed while a shortcut was being chosen.
+            (WindowEvent::Destroyed, "settings") => {
+                pause_shortcuts(window.app_handle().clone(), false)
             }
+            _ => {}
         })
         .setup(|app| {
             // Live in the menu bar only: no Dock icon, not in Cmd+Tab.
@@ -545,7 +602,7 @@ fn main() {
 
             let (doc, first_run) = settings::load(app.handle());
             let display = doc.display.clone();
-            let shortcuts = doc.shortcuts;
+            let keys = doc.shortcuts.then(|| doc.keys.clone());
             app.manage::<Shared>(Mutex::new(AppState {
                 doc,
                 target: None,
@@ -581,7 +638,7 @@ fn main() {
             overlay::attach(&window, &display)?;
 
             build_tray(app.handle())?;
-            register_shortcuts(app.handle(), shortcuts);
+            register_shortcuts(app.handle(), keys.as_ref());
             // The tray icon is easy to miss, so show newcomers where notes are made.
             if first_run {
                 open_settings(app.handle(), None);

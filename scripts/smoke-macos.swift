@@ -160,6 +160,39 @@ clickIcon()
 _ = waitFor("a second click on the icon to close the panel") { panel() == nil ? true : nil }
 check(true, "clicking the icon opens and closes the panel")
 
+// The shortcuts that work in any app, with Control and Option held.
+func shortcut(_ key: CGKeyCode) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
+        event.flags = [.maskControl, .maskAlternate]
+        event.post(tap: .cghidEventTap)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+}
+let frontLevel = panelLevel - 1
+func isInFront() -> Bool? { windows().contains { $0.layer == frontLevel } ? true : nil }
+func isBack() -> Bool? { windows().contains { $0.layer == noteLevel } ? true : nil }
+shortcut(35)
+_ = waitFor("Control+Option+P to bring the notes to the front") { isInFront() }
+screenshot("front")
+click(beside)
+_ = waitFor("a click beside the notes to put them back") { isBack() }
+shortcut(35)
+_ = waitFor("the notes to come to the front again") { isInFront() }
+RunLoop.current.run(until: Date().addingTimeInterval(1))
+type("", key: 53)
+_ = waitFor("Escape to put the notes back") { isBack() }
+check(true, "notes come to the front and go back")
+shortcut(17)
+_ = waitFor("Control+Option+T to open the panel") { panel() }
+RunLoop.current.run(until: Date().addingTimeInterval(1))
+for character in "By key" { type(String(character)) }
+type("", key: 36)
+_ = waitFor("a to-do added without the mouse") { text().contains("☐ By key") ? true : nil }
+type("", key: 53)
+_ = waitFor("Escape to close the panel again") { panel() == nil ? true : nil }
+check(true, "a shortcut opens the panel from any app")
+
 run("/usr/bin/open", appPath)
 _ = waitFor("settings after opening the app again") { windows().first { $0.layer == 0 && $0.bounds.width > 300 } }
 check(windows().filter { $0.layer == noteLevel }.count == 1, "opening the app again shows settings, not a second note")

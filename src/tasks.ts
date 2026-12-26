@@ -1,3 +1,5 @@
+import { fillIn } from "./live";
+
 /**
  * To-do items are lines of a note's text that start with a box, so a note can mix
  * them with ordinary lines. Keep the marks in step with src-tauri/src/settings.rs.
@@ -20,7 +22,13 @@ export const hasDone = (text: string) => lines(text).some((l) => l.done);
 export const countDone = (text: string) => lines(text).filter((l) => l.done).length;
 
 /** What to call a note: its first line with words on it. */
-export const title = (text: string) => lines(text).map((l) => l.text.trim()).find(Boolean) ?? "Empty note";
+export const title = (text: string) => lines(fillIn(text)).map((l) => l.text.trim()).find(Boolean) ?? "Empty note";
+
+/** Is this a list of more than one item, all of them ticked? */
+export function isFinished(text: string): boolean {
+  const items = lines(text).filter((l) => l.task && l.text.trim());
+  return items.length > 1 && items.every((l) => l.done);
+}
 
 /** Every line with words on it becomes an item. */
 export const addBoxes = (text: string) =>
@@ -47,11 +55,11 @@ export const hasWords = (text: string) => lines(text).some((l) => l.text.trim())
  */
 export function fillText(el: HTMLElement, text: string, blanks: boolean) {
   if (!hasTasks(text)) {
-    el.textContent = text;
+    el.textContent = fillIn(text);
     return;
   }
   el.replaceChildren(
-    ...lines(text).flatMap((l, i) => {
+    ...lines(fillIn(text)).flatMap((l, i) => {
       if (l.task && !blanks && !l.text.trim()) return [];
       const row = document.createElement("div");
       if (!l.task) {
@@ -81,7 +89,14 @@ export function taskAt(target: EventTarget | null) {
   const task = target instanceof Element ? target.closest<HTMLElement>(".task") : null;
   const id = task?.closest<HTMLElement>(".text-widget")?.dataset.id;
   if (!task || !id) return null;
-  return { id, line: Number(task.dataset.line), done: task.getAttribute("aria-checked") === "true" };
+  return { element: task, id, line: Number(task.dataset.line), done: task.getAttribute("aria-checked") === "true" };
+}
+
+/** Have the tick of an item drawn stroke by stroke. */
+export function drawTick(root: HTMLElement, { id, line }: { id: string; line: number }) {
+  for (const note of root.querySelectorAll<HTMLElement>(".text-widget")) {
+    if (note.dataset.id === id) note.querySelector(`.task[data-line="${line}"]`)?.classList.add("fresh");
+  }
 }
 
 /** Typed shorthand such as "[] " or "- [x] " turns into a box. */

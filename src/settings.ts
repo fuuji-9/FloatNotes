@@ -4,6 +4,7 @@ import {
   closestWeight,
   COLORS,
   FONTS,
+  keyNames,
   LOOKS,
   SHADOWS,
   SPOT_NAMES,
@@ -12,14 +13,17 @@ import {
   type Look,
   type Doc,
   type Family,
+  type Keys,
   type Layout,
   type Monitor,
   type Note,
   type ThemeMode,
 } from "./config";
-import { templateNames, templateNotes } from "./layouts";
-import { fontStyle, HORIZONTAL, renderNotes, rgba, VERTICAL } from "./render";
-import { addBoxes, hasDone, hasTasks, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, title as titleOf } from "./tasks";
+import { celebrate } from "./celebrate";
+import { resized, templateNames, templateNotes } from "./layouts";
+import { everyMinute, fillIn, isLive, isoDay } from "./live";
+import { fontStyle, HELD_AT, HORIZONTAL, isDark, renderNotes, rgba, VERTICAL } from "./render";
+import { addBoxes, drawTick, hasDone, hasTasks, isFinished, removeBoxes, removeDone, setDone, setUpTaskTyping, taskAt, title as titleOf } from "./tasks";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => el<HTMLInputElement>(id);
@@ -100,6 +104,7 @@ async function save() {
 function edit(patch: Partial<Note>, key = Object.keys(patch).join()) {
   const note = current();
   if (!note) return;
+  trial = null;
   remember(`${note.id}:${key}`);
   Object.assign(note, patch);
   void save();
@@ -155,6 +160,10 @@ function toggleTask({ id, line, done }: { id: string; line: number; done: boolea
   note.text = setDone(note.text, line, !done);
   void save();
   sync();
+  if (done || !doc.celebrate) return;
+  drawTick(el("screen"), { id, line });
+  const task = el("screen").querySelector<HTMLElement>(`.text-widget.current .task[data-line="${line}"]`);
+  if (task) celebrate(task, isFinished(note.text));
 }
 
 function duplicateNote() {
@@ -238,11 +247,6 @@ function deleteLayout(layout: Layout) {
 }
 
 const THUMB_WIDTH = 232;
-
-function isDark(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
-  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 110;
-}
 
 /** A small picture of a set of notes, as a button. */
 function thumbnail(notes: Note[]): HTMLButtonElement {
@@ -404,29 +408,62 @@ function drawList() {
 // ---------------------------------------------------------------------------
 // Preview
 
+/** What the pointer is resting on in the style panel, shown but not saved. */
+let trial: Partial<Note> | null = null;
+/** A note is being dragged or resized, so the preview must not be redrawn under it. */
+let handling = false;
+
+/** Show what a button would do while the pointer is over it. */
+function tryOn(b: HTMLElement, patch: () => Partial<Note>) {
+  b.addEventListener("pointerenter", (e) => {
+    if (e.pointerType === "touch" || !current()) return;
+    trial = patch();
+    drawPreview();
+  });
+  b.addEventListener("pointerleave", endTrial);
+}
+function endTrial() {
+  if (!trial) return;
+  trial = null;
+  drawPreview();
+}
+
 function drawPreview() {
   fitPreview();
   const root = el("screen");
   // The note being edited stays in view even while it is switched off.
-  renderNotes(root, doc.notes.filter((n) => n.visible || n.id === selected), "Your note");
+  const shown = doc.notes.filter((n) => n.visible || n.id === selected);
+  renderNotes(root, shown.map((n) => (trial && n.id === selected ? { ...n, ...trial } : n)), "Your note");
   for (const note of root.querySelectorAll<HTMLElement>(".text-widget")) {
     note.classList.toggle("current", note.dataset.id === selected);
   }
   const box = root.querySelector<HTMLElement>(".text-widget.current");
   const tooBig = !!box && (box.offsetHeight > screen.height || box.scrollWidth > screen.width);
-  // Aligning lines only does something once there are two.
   const note = current();
   if (box && note) {
-    const style = getComputedStyle(box);
-    const text = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    el("lineAlign-row").hidden = (text / note.fontSize + note.lineHeight - 1) / note.lineHeight < 1.5;
+    if (!trial) {
+      // Aligning lines only does something once there are two.
+      const style = getComputedStyle(box);
+      const text = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      el("lineAlign-row").hidden = (text / note.fontSize + note.lineHeight - 1) / note.lineHeight < 1.5;
+    }
+    box.append(grip(note));
   }
   const off = note?.visible === false;
   el("preview-hint").textContent = tooBig
     ? "This note is bigger than your screen"
     : off
       ? "This note is switched off"
-      : "Drag a note to move it";
+      : "Drag to move, pull the corner to resize";
+}
+
+/** The corner to pull, which is the one away from where the note is held. */
+function grip(note: Note): HTMLElement {
+  const corner = document.createElement("i");
+  const x = note.textAlign === "right" ? "left" : "right";
+  const y = note.verticalAlign === "flex-end" ? "top" : "bottom";
+  corner.className = `grip ${x} ${y}`;
+  return corner;
 }
 
 function fitPreview() {
@@ -443,52 +480,143 @@ function fitPreview() {
   root.style.setProperty("--px", String(1 / scale));
 }
 
+/** Follow the pointer until it is let go. `done` hears whether that was on purpose. */
+function track(move: (e: PointerEvent) => void, done: (dropped: boolean) => void) {
+  const stop = (dropped: boolean) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", cancel);
+    handling = false;
+    done(dropped);
+  };
+  const up = () => stop(true);
+  const cancel = () => stop(false);
+  handling = true;
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", cancel);
+}
+
 function setUpDragging() {
   const stage = el("stage");
-  const zones = el("zones");
-  for (let i = 0; i < 9; i++) zones.append(document.createElement("i"));
-
   stage.addEventListener("pointerdown", (down) => {
-    const id = (down.target as HTMLElement).closest<HTMLElement>(".text-widget")?.dataset.id;
+    const target = down.target as HTMLElement;
+    const id = target.closest<HTMLElement>(".text-widget")?.dataset.id;
     if (!id || down.button !== 0) return;
     down.preventDefault();
-    const task = taskAt(down.target);
+    if (target.classList.contains("grip")) return resizeNote(down);
+    const task = taskAt(target);
     if (id !== selected) {
       selected = id;
       sync();
     }
-    // Selecting redraws the preview, so look the element up afterwards.
-    const note = el("screen").querySelector<HTMLElement>(".text-widget.current");
-    if (!note) return;
-    const scale = stage.clientWidth / screen.width;
-    let zone = -1;
+    dragNote(down, () => (task ? toggleTask(task) : drawPreview()));
+  });
+  stage.addEventListener("dblclick", (e) => {
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    if (under?.closest(".text-widget") && !taskAt(under)) focusText();
+  });
+}
 
-    const move = (e: PointerEvent) => {
+/** How near, on this window, a dragged note is pulled to a line. */
+const PULL = 8;
+
+/**
+ * Move the note anywhere. It is pulled to the middle of the screen and to the edge
+ * gap, and where two of those meet it takes that spot, sharing it with others.
+ */
+function dragNote(down: PointerEvent, click: () => void) {
+  const note = current();
+  const box = el("screen").querySelector<HTMLElement>(".text-widget.current");
+  if (!note || !box) return;
+  const stage = el("stage").getBoundingClientRect();
+  const scale = stage.width / screen.width;
+  const at = box.getBoundingClientRect();
+  const axis = (from: number, size: number, whole: number) => {
+    const start = from / scale;
+    const length = size / scale;
+    const homes = [note.padding, (whole - length) / 2, whole - note.padding - length];
+    return {
+      lines: [note.padding, whole / 2, whole - note.padding],
+      follow(by: number) {
+        const wanted = Math.min(Math.max(start + by / scale, 0), Math.max(0, whole - length));
+        const near = homes.map((h) => Math.abs(h - wanted));
+        const closest = near.indexOf(Math.min(...near));
+        const home = near[closest] * scale <= PULL ? closest : -1;
+        const to = home < 0 ? wanted : homes[home];
+        // Held by the side nearest the edge of the screen, so that it grows inwards.
+        const third = Math.min(2, Math.max(0, Math.floor(((to + length / 2) / whole) * 3)));
+        return { to, home, shift: to - start, side: home < 0 ? third : home, length, whole };
+      },
+    };
+  };
+  const across = axis(at.left - stage.left, at.width, screen.width);
+  const downwards = axis(at.top - stage.top, at.height, screen.height);
+  const guides = [...el("guides").children] as HTMLElement[];
+  let x: ReturnType<typeof across.follow> | undefined;
+  let y: ReturnType<typeof across.follow> | undefined;
+
+  track(
+    (e) => {
       const dx = e.clientX - down.clientX;
       const dy = e.clientY - down.clientY;
-      if (zone < 0 && Math.hypot(dx, dy) < 4) return;
-      stage.classList.add("moving");
-      note.classList.add("dragging");
-      note.style.transform = `translate(${dx / scale}px, ${dy / scale}px)`;
-      const box = stage.getBoundingClientRect();
-      const third = (at: number, size: number) => Math.min(2, Math.max(0, Math.floor((at / size) * 3)));
-      zone = third(e.clientY - box.top, box.height) * 3 + third(e.clientX - box.left, box.width);
-      [...zones.children].forEach((z, i) => z.classList.toggle("over", i === zone));
-    };
-    const stop = (dropped: boolean) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      stage.classList.remove("moving");
-      if (dropped && zone >= 0) moveTo(zone);
-      else if (dropped && task) toggleTask(task);
-      else drawPreview();
-    };
-    const up = () => stop(true);
-    const cancel = () => stop(false);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
+      if (!x && Math.hypot(dx, dy) < 4) return;
+      x = across.follow(dx);
+      y = downwards.follow(dy);
+      box.classList.add("dragging");
+      box.style.transform = `translate(${x.shift}px, ${y.shift}px)`;
+      guides[0].hidden = x.home < 0;
+      guides[1].hidden = y.home < 0;
+      if (x.home >= 0) guides[0].style.left = `${across.lines[x.home] * scale}px`;
+      if (y.home >= 0) guides[1].style.top = `${downwards.lines[y.home] * scale}px`;
+    },
+    (dropped) => {
+      for (const guide of guides) guide.hidden = true;
+      if (!dropped) return drawPreview();
+      if (!x || !y) return click();
+      const textAlign = HORIZONTAL[x.side];
+      const verticalAlign = VERTICAL[y.side];
+      if (x.home >= 0 && y.home >= 0) return edit({ free: false, textAlign, verticalAlign }, "");
+      const point = (p: { to: number; length: number; whole: number }, held: number) => (p.to + p.length * held) / p.whole;
+      edit(
+        {
+          free: true,
+          x: point(x, HELD_AT[textAlign]),
+          y: point(y, HELD_AT[verticalAlign]),
+          // Changing sides must not rearrange the lines.
+          lineAlign: note.lineAlign === "auto" ? note.textAlign : note.lineAlign,
+          textAlign,
+          verticalAlign,
+        },
+        "",
+      );
+    },
+  );
+}
+
+/** Make the note and everything in it bigger or smaller by pulling its corner. */
+function resizeNote(down: PointerEvent) {
+  const note = current();
+  const box = el("screen").querySelector<HTMLElement>(".text-widget.current");
+  if (!note || !box) return;
+  const from = { ...note };
+  const at = box.getBoundingClientRect();
+  const heldX = at.left + at.width * HELD_AT[note.textAlign];
+  const heldY = at.top + at.height * HELD_AT[note.verticalAlign];
+  const reach = (e: PointerEvent) => Math.hypot(e.clientX - heldX, e.clientY - heldY);
+  const start = Math.max(1, reach(down));
+  let changed = false;
+  const show = (e: PointerEvent) => {
+    if (!changed) remember();
+    changed = true;
+    const scale = Math.min(1000 / from.fontSize, Math.max(8 / from.fontSize, reach(e) / start));
+    Object.assign(current() ?? note, resized(from, scale));
+    drawPreview();
+  };
+  track(show, (dropped) => {
+    if (!dropped) Object.assign(current() ?? note, from);
+    if (changed) void save();
+    sync();
   });
 }
 
@@ -496,13 +624,44 @@ function moveTo(zone: number) {
   const textAlign = HORIZONTAL[zone % 3];
   const verticalAlign = VERTICAL[Math.floor(zone / 3)];
   const note = current();
-  if (note?.textAlign === textAlign && note.verticalAlign === verticalAlign) return drawPreview();
-  edit({ textAlign, verticalAlign });
+  if (note && !note.free && note.textAlign === textAlign && note.verticalAlign === verticalAlign) return;
+  edit({ free: false, textAlign, verticalAlign });
+}
+
+const BACKDROP = "backdrop";
+
+/** Offer the real desktop picture behind the preview, and use it unless another was picked. */
+async function loadWallpaper(asked: boolean) {
+  const b = document.querySelector<HTMLElement>('.scenes [data-scene="wallpaper"]')!;
+  try {
+    const picture = new Blob([await invoke<ArrayBuffer>("wallpaper", { asked })]);
+    const url = URL.createObjectURL(picture);
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    document.documentElement.style.setProperty("--wallpaper", `url("${url}")`);
+    b.classList.add("ready");
+    b.hidden = false;
+    if (asked || !localStorage.getItem(BACKDROP)) setScene("wallpaper");
+    return true;
+  } catch (err) {
+    // There is one, but macOS would ask before letting the app read it.
+    b.hidden = err !== "ask";
+    return false;
+  }
+}
+
+async function pickScene(scene: string) {
+  const ready = document.querySelector('.scenes [data-scene="wallpaper"].ready');
+  if (scene === "wallpaper" && !ready && !(await loadWallpaper(true))) {
+    return showError("Couldn't open your wallpaper.");
+  }
+  localStorage.setItem(BACKDROP, scene);
+  setScene(scene);
 }
 
 function setScene(scene: string) {
   el("stage").dataset.scene = scene;
-  localStorage.setItem("scene", scene);
   document.querySelectorAll<HTMLElement>(".scenes button").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.scene === scene));
   });
@@ -556,6 +715,7 @@ function slider(parent: string, key: NumberKey, o: SliderOptions) {
     if (document.activeElement !== box) box.value = show(note);
   });
   el(parent).append(row);
+  return row;
 }
 
 /** A row of colours, ending in a picker for any other. */
@@ -568,6 +728,7 @@ function swatches(key: "color" | "cardColor" | "cardBorderColor" | "shadowColor"
     b.setAttribute("aria-label", name);
     b.style.background = value;
     b.addEventListener("click", () => edit(toPatch(value), key));
+    tryOn(b, () => toPatch(value));
     row.append(b);
     return { b, value };
   });
@@ -612,9 +773,10 @@ let installed: Family[] = [];
 const weightsOf = (family: string) => FONTS[family] ?? installed.find((f) => f.name === family)?.weights ?? [400, 700];
 const fontName = (family: string) => (family === "system-ui" ? "System" : family);
 
-function setFont(fontFamily: string) {
-  edit({ fontFamily, fontWeight: closestWeight(weightsOf(fontFamily), current()?.fontWeight ?? "400") });
-}
+const fontPatch = (fontFamily: string) => ({
+  fontFamily,
+  fontWeight: closestWeight(weightsOf(fontFamily), current()?.fontWeight ?? "400"),
+});
 
 /** Computers can have hundreds of fonts, so each loads as it scrolls into view. */
 const fontLoader = new IntersectionObserver((entries) => {
@@ -630,6 +792,8 @@ function drawFonts() {
   const wanted = input("font-search").value.trim().toLowerCase();
   const list = el("fonts");
   fontLoader.disconnect();
+  // A button that goes away never says that the pointer left it.
+  endTrial();
   list.replaceChildren();
   const group = (label: string, families: string[]) => {
     const found = families.filter((f) => fontName(f).toLowerCase().includes(wanted));
@@ -642,7 +806,8 @@ function drawFonts() {
       b.type = "button";
       b.dataset.family = family;
       b.textContent = b.title = fontName(family);
-      b.addEventListener("click", () => setFont(family));
+      b.addEventListener("click", () => edit(fontPatch(family)));
+      tryOn(b, () => fontPatch(family));
       list.append(b);
       fontLoader.observe(b);
     }
@@ -773,7 +938,7 @@ function setUpGroups() {
     Object.keys(items).find((name) => isOn(items[name] as never)) ?? "Custom";
   syncers.push((note) => {
     el("now-look").textContent = nameOf(LOOKS, (look: Look) => matches(note, look));
-    el("now-position").textContent = spotName(note.textAlign, note.verticalAlign);
+    el("now-position").textContent = note.free ? "Custom" : spotName(note.textAlign, note.verticalAlign);
     el("now-text").textContent = fontName(note.fontFamily);
     el("now-background").textContent = note.card ? "Card" : "None";
     el("now-shadow").textContent = nameOf(SHADOWS, (shadow: (n: Note) => Partial<Note>) => matches(note, shadow(note)));
@@ -782,6 +947,7 @@ function setUpGroups() {
 
 function buildControls() {
   choices<Look>("looks", Object.entries(LOOKS), matches, (look) => edit({ ...look }), (b, name, look) => {
+    tryOn(b, () => look);
     const sample = document.createElement("span");
     sample.className = "sample";
     const letters = document.createElement("b");
@@ -804,14 +970,16 @@ function buildControls() {
   choices(
     "grid9",
     spots.map((s, i) => [spotName(s.h, s.v), { ...s, i }]),
-    (note, s) => note.textAlign === s.h && note.verticalAlign === s.v,
+    (note, s) => !note.free && note.textAlign === s.h && note.verticalAlign === s.v,
     (s) => moveTo(s.i),
     (b, name) => {
       b.title = name;
       b.setAttribute("aria-label", name);
     },
   );
-  slider("position-sliders", "padding", { label: "Edge gap", range: [0, 300], limits: [0, 1000] });
+  const gap = slider("position-sliders", "padding", { label: "Edge gap", range: [0, 300], limits: [0, 1000] });
+  // It would do nothing for a note that was placed by hand.
+  syncers.push((note) => (gap.hidden = note.free));
   slider("position-sliders", "maxWidth", { label: "Widest", range: [10, 100], unit: "%" });
 
   setUpFonts();
@@ -862,6 +1030,9 @@ function buildControls() {
   choices("shadows", Object.entries(SHADOWS), (note, shadow) => matches(note, shadow(note)), (shadow) => {
     const note = current();
     if (note) edit(shadow(note));
+  }, (b, name, shadow) => {
+    b.textContent = name;
+    tryOn(b, () => shadow(current()!));
   });
   swatches("shadowColor");
   slider("shadow-sliders", "shadowOpacity", { label: "Opacity", range: [0, 100], times: 100, unit: "%" });
@@ -877,9 +1048,58 @@ function buildControls() {
     if (text.value !== note.text) text.value = note.text;
     el("boxes").textContent = hasTasks(note.text) ? "Remove checkboxes" : "Add checkboxes";
     el("clear-done").hidden = !hasDone(note.text);
+    el("daily-row").hidden = !hasTasks(note.text);
+    input("daily").checked = note.daily;
   });
+  input("daily").addEventListener("change", () => edit({ daily: input("daily").checked }));
   input("visible").addEventListener("change", () => toggleNote(selected));
   syncers.push((note) => (input("visible").checked = note.visible));
+}
+
+// ---------------------------------------------------------------------------
+// Live parts, such as the time
+
+function setUpInsert() {
+  const menu = el("insert-menu");
+  const text = el<HTMLTextAreaElement>("text");
+  const open = (isOpen: boolean) => {
+    menu.hidden = !isOpen;
+    el("insert-open").setAttribute("aria-expanded", String(isOpen));
+  };
+  const insert = (part: string) => {
+    open(false);
+    text.setRangeText(part, text.selectionStart, text.selectionEnd, "end");
+    text.dispatchEvent(new Event("input"));
+    text.focus();
+  };
+  el("insert-open").addEventListener("click", () => {
+    for (const b of menu.querySelectorAll<HTMLElement>("[data-insert]")) {
+      b.querySelector("small")!.textContent = fillIn(b.dataset.insert!);
+    }
+    const soon = new Date();
+    input("countdown-date").min = isoDay(soon);
+    soon.setDate(soon.getDate() + 30);
+    input("countdown-date").value ||= isoDay(soon);
+    open(menu.hidden);
+  });
+  for (const b of menu.querySelectorAll<HTMLElement>("[data-insert]")) {
+    b.addEventListener("click", () => insert(b.dataset.insert!));
+  }
+  el("countdown").addEventListener("submit", (e) => {
+    e.preventDefault();
+    insert(`{countdown ${input("countdown-date").value}}`);
+  });
+  window.addEventListener("pointerdown", (e) => {
+    if (!el("insert").contains(e.target as Node)) open(false);
+  });
+  el("insert").addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || menu.hidden) return;
+    open(false);
+    el("insert-open").focus();
+  });
+  everyMinute(() => {
+    if (!handling && !trial && page === "notes" && doc.notes.some((n) => isLive(n.text))) sync();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -907,36 +1127,119 @@ function fillDisplays() {
   select.value = doc.display;
 }
 
-function keys(combo: string): HTMLElement {
-  const dd = document.createElement("dd");
-  for (const key of combo.split("+")) {
+function keyCaps(combo: string): HTMLElement[] {
+  return keyNames(combo, isMac()).map((name) => {
     const kbd = document.createElement("kbd");
-    kbd.textContent = isMac() ? ({ Ctrl: "⌃", Alt: "⌥", Cmd: "⌘", Shift: "⇧" }[key] ?? key) : key;
-    dd.append(kbd);
-  }
-  return dd;
+    kbd.textContent = name;
+    return kbd;
+  });
 }
 
+const GLOBAL_KEYS: [keyof Keys, string][] = [
+  ["add", "Add a to-do"],
+  ["peek", "Bring notes to the front (hold for a quick look)"],
+  ["edit", "Open Float Notes"],
+  ["toggle", "Show or hide your notes"],
+];
+/** The same as in src-tauri/src/settings.rs. */
+const ORIGINAL_KEYS: Keys = { add: "Ctrl+Alt+T", peek: "Ctrl+Alt+P", edit: "Ctrl+Alt+N", toggle: "Ctrl+Alt+H" };
+
+/** Which shortcut is waiting for new keys. */
+let recording: keyof Keys | null = null;
+
 function fillShortcuts() {
-  const main = isMac() ? "Cmd" : "Ctrl";
-  const fill = (id: string, rows: [string, string][]) =>
-    el(id).replaceChildren(
-      ...rows.flatMap(([label, combo]) => {
-        const dt = document.createElement("dt");
-        dt.textContent = label;
-        if (doc.shortcuts && app.takenShortcuts.includes(combo)) {
-          const taken = document.createElement("span");
-          taken.className = "taken";
-          taken.textContent = "Another app is using this one";
-          dt.append(taken);
-        }
-        return [dt, keys(combo)];
-      }),
-    );
-  // Keep in step with SHORTCUT_EDIT and SHORTCUT_TOGGLE in main.rs.
-  fill("global-keys", [["Open Float Notes", "Ctrl+Alt+N"], ["Show or hide your notes", "Ctrl+Alt+H"]]);
-  fill("window-keys", [["New note", `${main}+N`], ["Undo", `${main}+Z`], ["Redo", `${main}+Shift+Z`], ["Close", `${main}+W`]]);
+  el("global-keys").replaceChildren(
+    ...GLOBAL_KEYS.flatMap(([id, label]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const combo = doc.keys[id];
+      if (doc.shortcuts && app.takenShortcuts.includes(combo)) {
+        const taken = document.createElement("span");
+        taken.className = "taken";
+        taken.textContent = "Another app is using this one";
+        dt.append(taken);
+      }
+      const dd = document.createElement("dd");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "keys";
+      b.dataset.keys = id;
+      b.setAttribute("aria-label", `Change: ${label}, now ${combo || "none"}`);
+      b.disabled = !doc.shortcuts;
+      if (recording === id) b.textContent = "Press the new keys";
+      else if (combo) b.append(...keyCaps(combo));
+      else b.textContent = "None";
+      b.classList.toggle("on", recording === id);
+      b.addEventListener("click", () => void record(recording === id ? null : id));
+      dd.append(b);
+      return [dt, dd];
+    }),
+  );
+  el("reset-keys").hidden = GLOBAL_KEYS.every(([id]) => doc.keys[id] === ORIGINAL_KEYS[id]);
   el("global-keys").classList.toggle("off", !doc.shortcuts);
+  const main = isMac() ? "Cmd" : "Ctrl";
+  const rows = [["New note", `${main}+N`], ["Undo", `${main}+Z`], ["Redo", `${main}+Shift+Z`], ["Close", `${main}+W`]];
+  el("window-keys").replaceChildren(
+    ...rows.flatMap(([label, combo]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.append(...keyCaps(combo));
+      return [dt, dd];
+    }),
+  );
+}
+
+const KEY_HELP = "Click a shortcut to change it.";
+
+/** Start or stop waiting for new keys. The old ones must not go off meanwhile. */
+async function record(id: keyof Keys | null, message = KEY_HELP) {
+  const before = recording;
+  recording = id;
+  el("key-message").textContent = id ? "Backspace for none, Escape to keep it as it was." : message;
+  fillShortcuts();
+  const focus = id ?? before;
+  if (focus) document.querySelector<HTMLElement>(`[data-keys="${focus}"]`)?.focus();
+  if (!!id !== !!before) await invoke("pause_shortcuts", { paused: !!id });
+}
+
+/** The keys being pressed in the form the app stores, or null until there is more than modifiers. */
+function pressed(e: KeyboardEvent): string | null {
+  const key = e.code.replace(/^(Key|Digit)(?=.$)/, "");
+  if (!/^([A-Z0-9]|F\d\d?|Space|Arrow\w+|Comma|Period|Slash|Semicolon|Quote|Bracket\w+|Backslash|Minus|Equal|Backquote)$/.test(key)) {
+    return null;
+  }
+  const held = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd"].filter(Boolean);
+  return [...held, key].join("+");
+}
+
+/** Why these keys can't be a shortcut that works in every app. */
+function keyProblem(combo: string, id: keyof Keys): string | null {
+  if (!isMac() && combo.includes("Cmd")) return "Windows keeps shortcuts with the Windows key for itself.";
+  if (/^(Shift\+)?(?!F\d)[^+]+$/.test(combo)) return `Add ${isMac() ? "⌃, ⌥ or ⌘" : "Ctrl or Alt"} to that.`;
+  if (new RegExp(`^${isMac() ? "Cmd" : "Ctrl"}\\+(?!Space|F\\d)`).test(combo)) return "Other apps use that one a lot. Add another key to it.";
+  const other = GLOBAL_KEYS.find(([k]) => k !== id && doc.keys[k] === combo);
+  return other ? `That one is already used for "${other[1].replace(/ \(.*/, "")}".` : null;
+}
+
+async function setKeys(keys: Keys) {
+  doc.keys = keys;
+  await save();
+  await record(null);
+  await refresh();
+}
+
+function onRecordedKey(e: KeyboardEvent) {
+  if (!recording) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.key === "Escape") return void record(null);
+  if (e.key === "Backspace") return void setKeys({ ...doc.keys, [recording]: "" });
+  const combo = pressed(e);
+  if (!combo) return;
+  const problem = keyProblem(combo, recording);
+  if (problem) el("key-message").textContent = problem;
+  else void setKeys({ ...doc.keys, [recording]: combo });
 }
 
 /** Ask again for what the app only knows once it has acted, like screen size. */
@@ -960,6 +1263,13 @@ function setUpSettingsPage() {
       showError(`Couldn't change "${startupLabel()}".`, err);
     }
   });
+  window.addEventListener("keydown", onRecordedKey, { capture: true });
+  window.addEventListener("blur", () => recording && void record(null));
+  el("reset-keys").addEventListener("click", () => void setKeys({ ...ORIGINAL_KEYS }));
+  input("celebrate").addEventListener("change", () => {
+    doc.celebrate = input("celebrate").checked;
+    void save();
+  });
   input("shown").addEventListener("change", () => setHidden(!input("shown").checked));
   input("shortcuts").addEventListener("change", async () => {
     doc.shortcuts = input("shortcuts").checked;
@@ -971,6 +1281,8 @@ function setUpSettingsPage() {
     await save();
     // The overlay takes a moment to settle on another display.
     setTimeout(quietRefresh, 700);
+    if (localStorage.getItem(BACKDROP) !== "wallpaper") void loadWallpaper(false);
+    else void loadWallpaper(true);
   });
   document.querySelectorAll<HTMLElement>("#themes button").forEach((b) => {
     b.addEventListener("click", () => {
@@ -985,6 +1297,7 @@ function setUpSettingsPage() {
 function syncSettingsPage() {
   input("shown").checked = !doc.hidden;
   input("shortcuts").checked = doc.shortcuts;
+  input("celebrate").checked = doc.celebrate;
   input("autostart").checked = app.autostart;
   document.querySelectorAll<HTMLElement>("#themes button").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.themeValue === doc.theme));
@@ -1018,6 +1331,7 @@ function sync() {
 }
 
 function showPage(next: typeof page) {
+  if (recording) void record(null);
   page = next;
   for (const name of ["notes", "layouts", "settings"]) {
     el(`page-${name}`).hidden = name !== page;
@@ -1056,7 +1370,7 @@ async function start() {
     const sameLayout = e.payload.layout === doc.layout;
     if (sameLayout && JSON.stringify(e.payload.notes) !== JSON.stringify(doc.notes)) remember();
     doc = e.payload;
-    sync();
+    if (!handling) sync();
   });
   await listen<string>("open-target", (e) => doc && goTo(e.payload));
 
@@ -1067,8 +1381,11 @@ async function start() {
   buildControls();
   setUpGroups();
   setUpDragging();
+  setUpInsert();
   setUpSettingsPage();
-  setScene(localStorage.getItem("scene") ?? "dusk");
+  const scene = localStorage.getItem(BACKDROP) ?? "";
+  setScene(scene && scene !== "wallpaper" ? scene : "dusk");
+  void loadWallpaper(scene === "wallpaper");
 
   el("new").addEventListener("click", () => void addNote());
   el("new-todo").addEventListener("click", () => void addNote("add_todo"));
@@ -1092,7 +1409,7 @@ async function start() {
     showPage(id ? "notes" : "layouts");
   });
   document.querySelectorAll<HTMLElement>(".scenes button").forEach((b) => {
-    b.addEventListener("click", () => setScene(b.dataset.scene!));
+    b.addEventListener("click", () => void pickScene(b.dataset.scene!));
   });
   window.addEventListener("keydown", onKey);
   window.addEventListener("focus", quietRefresh);

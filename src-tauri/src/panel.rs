@@ -64,6 +64,15 @@ pub fn icon_released(app: &AppHandle) {
     }
 }
 
+/// For a shortcut, which has no icon to press again.
+pub fn toggle(app: &AppHandle) {
+    if is_open(app) {
+        dismiss(app);
+    } else {
+        open(app);
+    }
+}
+
 pub fn open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         show(&window);
@@ -161,6 +170,13 @@ pub fn close(app: &AppHandle) {
 /// Close, and give the keyboard back to the app that had it.
 pub fn dismiss(app: &AppHandle) {
     close(app);
+    give_back_keyboard(app);
+}
+
+/// Have macOS return to the app that was in front, unless the editor is open.
+pub fn give_back_keyboard(app: &AppHandle) {
+    #[cfg(windows)]
+    let _ = app;
     #[cfg(target_os = "macos")]
     if app.get_webview_window("settings").is_none() {
         let _ = app.hide();

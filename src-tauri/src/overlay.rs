@@ -40,6 +40,8 @@ const IS_PRIMARY: u32 = 1; // MONITORINFOF_PRIMARY
 static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 /// True while Show Desktop has lifted the wallpaper above everything.
 static RAISED: AtomicBool = AtomicBool::new(false);
+/// True while the notes have been brought in front of every window.
+static FRONT: AtomicBool = AtomicBool::new(false);
 /// True while the pointer is over something in the overlay that can be clicked.
 static CLICKABLE: AtomicBool = AtomicBool::new(false);
 /// Remaining follow-up checks after a focus change.
@@ -139,6 +141,17 @@ pub fn set_clickable(clickable: bool) {
     if let Some(hwnd) = overlay() {
         unsafe {
             let _ = PostMessageW(Some(hwnd), MSG_CLICKABLE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Lift the notes above every window, or put them back on the desktop. Safe to call
+/// from any thread.
+pub fn set_front(front: bool) {
+    FRONT.store(front, Ordering::Relaxed);
+    if let Some(hwnd) = overlay() {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), MSG_PLACE, WPARAM(0), LPARAM(0));
         }
     }
 }
@@ -246,7 +259,7 @@ fn desktop_is_lifted() -> bool {
 
 fn wanted_layer() -> HWND {
     // Show Desktop puts the wallpaper above all non-topmost windows.
-    if RAISED.load(Ordering::Relaxed) {
+    if RAISED.load(Ordering::Relaxed) || FRONT.load(Ordering::Relaxed) {
         HWND_TOPMOST
     } else {
         HWND_BOTTOM

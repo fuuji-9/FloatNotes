@@ -4,13 +4,24 @@ Notes that float on your Windows or Mac desktop: above the wallpaper, behind eve
 window, and click-through. To-do items are the exception: click one on the desktop
 to tick it.
 
-Click the tray icon to open the editor. Write a note, pick a look, and drag it to
-where you want it in the preview. Changes save as you make them, and Undo takes
-them back. Right-click the tray icon to add a note, show or hide notes, open
+Click the tray icon to open the editor. Write a note, rest the pointer on a look or
+font to try it, and click to keep it. In the preview, which shows your own
+wallpaper, drag a note anywhere and pull its corner to resize it. It is pulled to
+the edges and the middle of the screen. Changes save as you make them, and Undo
+takes them back. Right-click the tray icon to add a note, show or hide notes, open
 **Settings** or quit.
 
 **New to-do list** adds a note with checkboxes. Enter starts the next item, and
-**Add checkboxes** turns any note into a list. Typing `[] ` makes a box too.
+**Add checkboxes** turns any note into a list. Typing `[] ` makes a box too. With
+**Start fresh daily**, a list unchecks itself every morning, for habits and routines.
+
+**Insert** adds parts that keep themselves up to date: the time, the day, the date,
+or the days left until a date you pick. They can be typed too: `{time}`, `{day}`,
+`{date}` and `{countdown 2027-03-01}`.
+
+**Bring to front** lifts your notes over every window, so you can read them and check
+things off without clearing the desktop. Click beside them or press Escape to put
+them back, or hold the shortcut down for a quick look.
 
 A layout is a complete set of notes with its own text, styles and positions. Keep
 as many as you like, switch between them in the editor or the tray menu, and start
@@ -19,15 +30,17 @@ with the app and every font installed on the computer.
 
 | Shortcut | What it does |
 | --- | --- |
+| Ctrl+Alt+T | Add a to-do from any app |
+| Ctrl+Alt+P | Bring your notes to the front from any app |
 | Ctrl+Alt+N | Open Float Notes from any app |
 | Ctrl+Alt+H | Show or hide your notes from any app |
 | Ctrl+N, Ctrl+Z, Ctrl+Shift+Z, Ctrl+W | New note, undo, redo and close, in the editor |
 
-The first two can be turned off in Settings.
+The first four can be changed or turned off in Settings.
 
 On a Mac the icon is in the menu bar. Click it to write a to-do (Enter adds it),
 clear checked to-dos, or do anything the tray menu does. The
-shortcuts use Control+Option for the first two and Command for the rest.
+shortcuts use Control+Option for the first four and Command for the rest.
 
 ## Install
 
@@ -75,6 +88,9 @@ cargo test --manifest-path src-tauri/Cargo.toml
 | `src-tauri/src/settings.rs` | Settings model, defaults, limits, load/save |
 | `index.html`, `src/main.ts` | The overlay |
 | `settings.html`, `src/settings.ts` | The editor and settings window |
+| `src-tauri/src/peek.rs` | Bringing notes in front of other windows |
+| `src-tauri/src/wallpaper.rs` | Reads the desktop picture for the preview |
+| `src/live.ts` | The time, date and countdowns in notes |
 | `src/render.ts`, `src/notes.css` | How notes are drawn, shared by the overlay and the preview |
 | `src/layouts.ts` | The built-in layouts |
 | `src-tauri/src/fonts.rs` | Lists the installed fonts (Win32, AppKit) |

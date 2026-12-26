@@ -16,6 +16,9 @@
   font-variation-settings: "opsz" 14;
 }
 
+/* Placed by hand: held at one point, and growing away from it. */
+.text-widget.free { position: absolute; width: max-content; }
+
 /* Line spacing goes between lines only. Without this, half of it would also sit
    above the first line and below the last, padding out the card. */
 .text-widget::before,
@@ -49,6 +52,11 @@
 }
 .task svg { display: block; width: 100%; height: 100%; }
 .task path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.task.fresh path { stroke-dasharray: 11; animation: draw-tick 0.28s ease-out; }
+@keyframes draw-tick { from { stroke-dashoffset: 11; } }
+@media (prefers-reduced-motion: reduce) {
+  .task.fresh path { animation: none; }
+}
 /* Faded with colour rather than opacity or filters, which leave stray marks behind
    on a see-through window on macOS. */
 .task[aria-checked="true"] { color: color-mix(in srgb, currentColor 58%, transparent); }

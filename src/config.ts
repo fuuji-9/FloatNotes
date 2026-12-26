@@ -14,6 +14,14 @@ export type Note = {
   verticalAlign: "flex-start" | "center" | "flex-end";
   /** "auto" follows `textAlign`, which also picks the side of the screen. */
   lineAlign: "auto" | "left" | "center" | "right";
+  /** Placed by hand at `x` and `y`. The two alignments then say which side of the
+      note is held at that point. */
+  free: boolean;
+  /** Fractions of the screen's size. */
+  x: number;
+  y: number;
+  /** Untick every item when a new day starts. */
+  daily: boolean;
   padding: number;
   maxWidth: number;
   card: boolean;
@@ -36,6 +44,9 @@ export type ThemeMode = "system" | "light" | "dark";
 
 export type Layout = { id: string; name: string; notes: Note[] };
 
+/** Shortcuts that work in any app, such as "Ctrl+Alt+N". Empty for none. */
+export type Keys = { add: string; peek: string; edit: string; toggle: string };
+
 /** Mirrors `Doc` in src-tauri/src/settings.rs. */
 export type Doc = {
   /** The notes of the current layout, whose own list is only a copy of these. */
@@ -47,6 +58,10 @@ export type Doc = {
   display: string;
   theme: ThemeMode;
   shortcuts: boolean;
+  keys: Keys;
+  /** Sparks when an item is ticked. */
+  celebrate: boolean;
+  day: string;
 };
 
 /** `name` is only supplied where the system has friendly display names. */
@@ -119,7 +134,10 @@ export const SHADOWS: Record<string, (note: Note) => Shadow> = {
   Glow: (note) => shadow(note.color, 0.85, 0, 0, 24),
 };
 
-export type Look = Omit<Note, "id" | "visible" | "text" | "textAlign" | "verticalAlign" | "padding" | "maxWidth">;
+export type Look = Omit<
+  Note,
+  "id" | "visible" | "text" | "textAlign" | "verticalAlign" | "free" | "x" | "y" | "daily" | "padding" | "maxWidth"
+>;
 
 const plain = {
   italic: false, lineAlign: "auto" as const, letterSpacing: 0, lineHeight: 1.2,
@@ -194,6 +212,16 @@ export const COLORS: Record<string, string> = {
   Burgundy: "#6f1c36",
   Plum: "#4b2872",
 };
+
+const KEY_NAMES: Record<string, string> = {
+  ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Comma: ",", Period: ".", Slash: "/", Semicolon: ";",
+  Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
+};
+const MAC_NAMES: Record<string, string> = { Ctrl: "⌃", Alt: "⌥", Cmd: "⌘", Shift: "⇧" };
+
+/** What is printed on each key of a shortcut. */
+export const keyNames = (combo: string, mac: boolean) =>
+  combo.split("+").map((key) => (mac && MAC_NAMES[key]) || KEY_NAMES[key] || key);
 
 export const SPOT_NAMES = {
   left: "left",

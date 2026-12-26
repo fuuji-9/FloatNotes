@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppState, Doc, Note } from "./config";
+import { keyNames, type AppState, type Doc, type Note } from "./config";
 import { countDone, hasTasks, title } from "./tasks";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -9,6 +9,7 @@ const input = el<HTMLInputElement>("task");
 const MOST_NOTES = 10;
 
 let doc: Doc;
+let mac = false;
 
 function say(message: string, { undo = false, bad = false } = {}) {
   el("status-text").textContent = message;
@@ -48,7 +49,17 @@ function noteRow(note: Note) {
   return row;
 }
 
+function drawKeys() {
+  const name = (combo: string) => (doc.shortcuts ? keyNames(combo, mac).join(mac ? "" : "+") : "");
+  el("edit-key").textContent = name(doc.keys.edit);
+  el("toggle-key").textContent = name(doc.keys.toggle);
+  el("peek-key").textContent = name(doc.keys.peek);
+  const add = name(doc.keys.add);
+  input.placeholder = add ? `Add a to-do (${add})` : "Add a to-do";
+}
+
 function draw() {
+  drawKeys();
   document.documentElement.dataset.theme = doc.theme;
   drawLists();
   const done = doc.notes.reduce((sum, n) => sum + countDone(n.text), 0);
@@ -133,11 +144,7 @@ async function start() {
 
   const app = await invoke<AppState>("get_state");
   doc = app.doc;
-  if (doc.shortcuts) {
-    const keys = app.platform === "macos" ? "⌃⌥" : "Ctrl+Alt+";
-    el("edit-key").textContent = `${keys}N`;
-    el("toggle-key").textContent = `${keys}H`;
-  }
+  mac = app.platform === "macos";
   // The font decides the height.
   await document.fonts.load('14px "DM Sans"');
   draw();
